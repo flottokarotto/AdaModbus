@@ -1,0 +1,5 @@
+abstract project Libkeccak_Config is
+   Crate_Version   := "3.0.0";
+   Upstream_URL    := "https://github.com/damaki/libkeccak.git";
+   Upstream_Commit := "f33be1c8120196d90f600b14d669b11d16149bf9";
+end Libkeccak_Config;

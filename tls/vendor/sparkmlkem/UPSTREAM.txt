@@ -1,0 +1,6 @@
+Package:       sparkmlkem
+Repository:    https://github.com/docandrew/sparkmlkem.git
+Version:       0.0.1
+Commit:        d9a8f03f16ac24921fbb22d975d7ba891c39aac0
+License:       Apache-2.0
+Local-Changes: Added static config/sparkmlkem_config.gpr; relative `with "../libkeccak/libkeccak.gpr"`; omitted `-march=x86-64-v2` in optimize mode.

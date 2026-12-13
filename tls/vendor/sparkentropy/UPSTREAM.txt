@@ -1,0 +1,6 @@
+Package:       sparkentropy
+Repository:    https://github.com/docandrew/sparkentropy.git
+Version:       0.0.1
+Commit:        d92938ebf6cde3074dacc89a1da50a208f57af20
+License:       BSD-3-Clause
+Local-Changes: Added static config/sparkentropy_config.gpr; converted sparkentropy.gpr to static library; added pure-Ada `src/timer/portable/sparkentropy-timer.adb` (`Ada.Real_Time.Clock`) as default (`portable` / `arm`).

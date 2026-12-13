@@ -1,0 +1,6 @@
+Package:       sparkx509
+Repository:    https://github.com/docandrew/sparkx509.git
+Version:       0.0.1
+Commit:        05aafe71040c003da74ca07b794c22401e8af292
+License:       BSD-3-Clause
+Local-Changes: Added static config/sparkx509_config.gpr (no Alire).

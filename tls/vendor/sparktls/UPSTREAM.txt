@@ -1,0 +1,6 @@
+Package:       sparktls
+Repository:    https://github.com/flottokarotto/SPARKTLS.git
+Version:       0.0.0
+Commit:        d95253d38147f0c72b359d47886e21be454d1430
+License:       BSD-3-Clause
+Local-Changes: Added static config/sparktls_config.gpr with relative `with` paths; omitted `-march=native -mtune=native` in optimize mode; added `*libsparkentropy.a` to ld/sparktls_fips.ld.

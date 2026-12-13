@@ -1,0 +1,42 @@
+with "config/sparkentropy_config.gpr";
+
+library project SPARKEntropy is
+   type Host_Arch_Type is
+     ("portable", "x86_64", "aarch64", "arm", "unsupported");
+   Host_Arch : Host_Arch_Type :=
+     external ("SPARKENTROPY_HOST_ARCH", external ("TARGET_ARCH", "portable"));
+
+   Timer_Source_Dirs := ("src/timer/portable");
+   Arch_Dir_Suffix   := "";
+
+   case Host_Arch is
+      when "portable" | "arm" =>
+         Timer_Source_Dirs := ("src/timer/portable");
+         Arch_Dir_Suffix   := "";
+      when "aarch64" =>
+         Timer_Source_Dirs := ("src/timer/aarch64");
+         Arch_Dir_Suffix   := "/aarch64";
+      when "x86_64" =>
+         Timer_Source_Dirs := ("src/timer/x86_64");
+         Arch_Dir_Suffix   := "/x86_64";
+      when others =>
+         Timer_Source_Dirs := ("src/timer/unsupported");
+         Arch_Dir_Suffix   := "/unsupported";
+   end case;
+
+   for Library_Name use "sparkentropy";
+   for Library_Dir use "lib" & Arch_Dir_Suffix;
+   for Library_Kind use "static";
+   for Source_Dirs use ("src") & Timer_Source_Dirs;
+   for Object_Dir use "obj" & Arch_Dir_Suffix;
+   for Create_Missing_Dirs use "True";
+
+   package Compiler is
+      --  No optimisation level is set here, so GCC's value-range propagation
+      --  does not run; -fno-tree-vrp keeps it off if one is ever added. GNAT
+      --  15.2 and 16.1 miscompile with it: measured 2026-09-24, SPARKNaCl's
+      --  SHA-256 gave a wrong digest for every input at -O2 without this flag.
+      for Default_Switches ("Ada") use
+        ("-g", "-gnatwa", "-gnatQ", "-gnatw.X", "-fno-tree-vrp");
+   end Compiler;
+end SPARKEntropy;

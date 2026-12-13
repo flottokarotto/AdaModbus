@@ -1,0 +1,122 @@
+with "config/sparktls_config.gpr";
+project Sparktls is
+
+   for Library_Name use "Sparktls";
+   for Library_Version use Project'Library_Name & ".so." & Sparktls_Config.Crate_Version;
+
+   for Source_Dirs use ("src", "generated");
+   for Object_Dir use "obj";
+   for Create_Missing_Dirs use "True";
+   for Library_Dir use "lib";
+
+   --  Old monolithic test client is now in examples/
+   --  for Main use ("src/tls.adb");
+
+   type Library_Type_Type is ("relocatable", "static", "static-pic");
+   Library_Type : Library_Type_Type :=
+     external ("SPARKTLS_LIBRARY_TYPE", external ("LIBRARY_TYPE", "static"));
+   for Library_Kind use Library_Type;
+
+   type Enabled_Kind is ("enabled", "disabled");
+   Compile_Checks : Enabled_Kind := External ("SPARKTLS_COMPILE_CHECKS", "disabled");
+   Runtime_Checks : Enabled_Kind := External ("SPARKTLS_RUNTIME_CHECKS", "disabled");
+   Style_Checks : Enabled_Kind := External ("SPARKTLS_STYLE_CHECKS", "disabled");
+   Contracts_Checks : Enabled_Kind := External ("SPARKTLS_CONTRACTS", "disabled");
+
+   type Build_Kind is ("debug", "optimize");
+   Build_Mode : Build_Kind := External ("SPARKTLS_BUILD_MODE", "optimize");
+
+   Compile_Checks_Switches := ();
+   case Compile_Checks is
+      when "enabled" =>
+         Compile_Checks_Switches :=
+           ("-gnatwa",  -- All warnings
+            "-gnatVa",  -- All validity checks
+            "-gnatwe"); -- Warnings as errors
+      when others => null;
+   end case;
+
+   Runtime_Checks_Switches := ();
+   case Runtime_Checks is
+      when "enabled" => null;
+      when others =>
+         Runtime_Checks_Switches :=
+           ("-gnatp"); -- Suppress checks
+   end case;
+
+   Style_Checks_Switches := ();
+   case Style_Checks is
+      when "enabled" =>
+         Style_Checks_Switches :=
+           ("-gnatyg",   -- GNAT Style checks
+            "-gnaty-d",  -- Disable no DOS line terminators
+            "-gnatyM100", -- Maximum line length
+            "-gnatyO");  -- Overriding subprograms explicitly marked as such
+      when others => null;
+   end case;
+
+   Contracts_Switches := ();
+   case Contracts_Checks is
+      when "enabled" =>
+         Contracts_Switches :=
+           ("-gnata"); --  Enable assertions and contracts
+      when others => null;
+   end case;
+
+   --  -fno-tree-vrp: GCC's value-range propagation miscompiles code of this
+   --  kind in GNAT 15.2 and 16.1 (the GCC 14 change SPARKNaCl works around the
+   --  same way). Measured 2026-09-24 on SPARKNaCl's SHA-256: at -O2 and -O3
+   --  every digest was wrong; with this flag, or at -O1, or with GNAT 13.2,
+   --  all were right. Optimised modes only: -Og does not run the pass.
+   Build_Switches := ();
+   case Build_Mode is
+      when "optimize" =>
+         Build_Switches := ("-O3",     -- Optimization
+                            "-gnatn", -- Enable inlining
+                            "-fno-tree-vrp");
+      when "debug" =>
+         Build_Switches := ("-g",        -- Debug info
+                            "-Og",       -- No optimization
+                            "-gnato13"); -- Assertion arithmetic ELIMINATED (bignum),
+                                         -- general code STRICT. Only meaningful when
+                                         -- runtime checks are on (no -gnatp); the
+                                         -- prover gets the same via ci/proof.adc.
+   end case;
+
+   package Compiler is
+      --  ORDER MATTERS: GNAT applies switches left to right, and a check-enabling
+      --  switch (e.g. -gnato*) given AFTER -gnatp turns those checks back on.
+      --  Measured 2026-09-06: a trailing -gnato13 re-enabled overflow checks in
+      --  every N32 add of the release library (3 checks per byte in the record
+      --  copy loop; bulk throughput halved). The release lane now carries NO
+      --  overflow-mode switch at all: -gnato13 lives in the debug Build_Switches
+      --  and, for the prover, as pragma Overflow_Mode in ci/proof.adc. Keep
+      --  Runtime_Checks_Switches (-gnatp) after every group that could enable
+      --  a check.
+      for Default_Switches ("Ada") use
+        ("-gnat2022", -- Ada 2022
+         "-gnatw.X",  -- Disable warnings for No_Exception_Propagation
+         "-gnatQ") &  -- Don't quit. Generate ALI and tree files even if illegalities
+        Compile_Checks_Switches &
+        Build_Switches &
+        Runtime_Checks_Switches &
+        Style_Checks_Switches &
+        Contracts_Switches;
+   end Compiler;
+
+   package Binder is
+      for Switches ("Ada") use ("-Es"); --  Symbolic traceback
+   end Binder;
+
+   --  package Prove is
+   --     for Proof_Switches ("Ada") use ("-cargs", "-gnatec=ci/proof.adc");
+   --  end Prove;
+
+   --  FIPS 140-3 software integrity test: every executable that links the
+   --  library gathers the module into bracketed sections (see the script),
+   --  and tools/fips_inject then writes the expected MACs after the link.
+   package Linker is
+      for Linker_Options use ("-Wl,-T," & Project'Project_Dir & "ld/sparktls_fips.ld");
+   end Linker;
+
+end Sparktls;

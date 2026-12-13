@@ -1,0 +1,7 @@
+with "../../libkeccak/libkeccak.gpr";
+
+abstract project Sparkentropy_Config is
+   Crate_Version   := "0.0.1";
+   Upstream_URL    := "https://github.com/docandrew/sparkentropy.git";
+   Upstream_Commit := "d92938ebf6cde3074dacc89a1da50a208f57af20";
+end Sparkentropy_Config;

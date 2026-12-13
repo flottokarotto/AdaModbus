@@ -1,0 +1,12 @@
+with "../../sparknacl/sparknacl.gpr";
+with "../../sparkx509/sparkx509.gpr";
+with "../../sparktlscrypto/sparktlscrypto.gpr";
+with "../../sparkmlkem/sparkmlkem.gpr";
+with "../../sparkmldsa/sparkmldsa.gpr";
+with "../../sparkentropy/sparkentropy.gpr";
+
+abstract project Sparktls_Config is
+   Crate_Version   := "0.0.0";
+   Upstream_URL    := "https://github.com/flottokarotto/SPARKTLS.git";
+   Upstream_Commit := "d95253d38147f0c72b359d47886e21be454d1430";
+end Sparktls_Config;

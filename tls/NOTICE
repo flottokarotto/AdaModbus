@@ -1,0 +1,97 @@
+NOTICE
+======
+
+adamodbus_tls (tls/src/, tls/tests/)
+  Copyright (c) 2026 Florian Fischer
+  Licensed under the MIT License; see ../LICENSE.
+
+This crate vendors third-party Ada/SPARK libraries under tls/vendor/.
+Compiled binaries incorporate code from those dependencies and must be
+accompanied by the copyright notices below together with the full license
+texts in THIRD_PARTY_LICENSES.txt (e.g. in product documentation or
+accompanying materials).
+
+------------------------------------------------------------------------
+1. sparktls (https://github.com/flottokarotto/SPARKTLS.git)
+   License: BSD-3-Clause (Copyright (c) 2026, Jon Andrew)
+------------------------------------------------------------------------
+
+RecordFlux-generated code under tls/vendor/sparktls/generated/ was generated
+from RecordFlux specifications using AdaCore RecordFlux. Those generated
+units carry:
+
+  Copyright (C) 2018-2026 AdaCore
+  SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+RecordFlux specification files under tls/vendor/sparktls/specs/ are based in
+part on AdaCore RecordFlux example TLS specifications.
+
+------------------------------------------------------------------------
+2. sparknacl (https://github.com/rod-chapman/SPARKNaCl.git)
+   License: BSD-3-Clause
+------------------------------------------------------------------------
+
+Copyright (c) 2021 Protean Code Limited. All rights reserved.
+
+------------------------------------------------------------------------
+3. sparkx509 (https://github.com/docandrew/sparkx509.git)
+   License: BSD-3-Clause (Copyright (c) 2026, Jon Andrew)
+------------------------------------------------------------------------
+
+Original library code Copyright (c) 2026, Jon Andrew.
+
+------------------------------------------------------------------------
+4. sparktlscrypto (https://github.com/flottokarotto/SPARKTLSCrypto.git)
+   License: BSD-3-Clause (Copyright (c) 2026, Jon Andrew; Copyright (c) 2026, Florian Fischer)
+------------------------------------------------------------------------
+
+Several implementation units are ports, adaptations, or drop-in
+replacements for algorithms from other permissively licensed projects:
+
+- BearSSL: Portions of the RSA and P-256 code are ported from BearSSL
+  implementations by Thomas Pornin (MIT License).
+- Fiat-Crypto: Fiat P-256, P-384, and Curve25519 field arithmetic units are
+  generated or ported from Fiat-Crypto style formally verified
+  arithmetic (MIT/PLV-derived arithmetic).
+
+------------------------------------------------------------------------
+5. sparkmlkem (https://github.com/docandrew/sparkmlkem.git)
+   License: Apache-2.0
+------------------------------------------------------------------------
+
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+SPARKMLKEM is a derivative of the SPARK/Ada ML-KEM (FIPS 203)
+implementation in LibFormalPQC (formerly LibMLKEM), written by Rod
+Chapman and the AWS Labs team at Amazon Web Services, and published under
+the Apache License 2.0 at https://github.com/awslabs/LibFormalPQC. The
+algorithm structure, the field arithmetic, the type design and the SPARK
+proofs of this crate are theirs.
+
+Additional work for the SPARKTLS project:
+Copyright (c) 2026 Jon Andrew.
+
+------------------------------------------------------------------------
+6. sparkmldsa (https://github.com/docandrew/sparkmldsa.git)
+   License: BSD-3-Clause (Copyright (c) 2026, Jon Andrew)
+------------------------------------------------------------------------
+
+Copyright (c) 2026, Jon Andrew.
+
+------------------------------------------------------------------------
+7. sparkentropy (https://github.com/docandrew/sparkentropy.git)
+   License: BSD-3-Clause (Copyright (c) 2026, Jon Andrew)
+------------------------------------------------------------------------
+
+Based on the Jitterentropy CPU-jitter entropy collection algorithm by
+Stephan Mueller (independent SPARK/Ada implementation; does not
+incorporate Jitterentropy library source code). Depends on libkeccak for
+the SHAKE-256 conditioning sponge.
+
+------------------------------------------------------------------------
+8. libkeccak (https://github.com/damaki/libkeccak.git)
+   License: BSD-3-Clause
+------------------------------------------------------------------------
+
+Copyright (c) 2019, Daniel King
+All rights reserved.

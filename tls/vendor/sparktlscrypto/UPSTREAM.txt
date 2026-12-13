@@ -1,0 +1,6 @@
+Package:       sparktlscrypto
+Repository:    https://github.com/flottokarotto/SPARKTLSCrypto.git (branch simple)
+Version:       0.0.1
+Commit:        b0c171b4fac04e35ab170db39d51d1f81be7f4b6
+License:       BSD-3-Clause
+Local-Changes: Added static config/sparktlscrypto_config.gpr (no Alire).

@@ -7,19 +7,15 @@
 --
 --  Prerequisites:
 --    - Generate test certificates: tests/integration/certs/generate_test_certs.sh
---    - Start TLS server: python tests/integration/tls_modbus_server.py --cert ... --key ...
+--    - Start TLS server: python3 tests/integration/tls_modbus_server.py --cert ... --key ...
 
-with "aunit";
-with "aws";
+with "../../tls/adamodbus_tls.gpr";
 with "adamodbus";
 
 project TLS_Integration_Tests is
 
-   --  Source directories
-   for Source_Dirs use (
-      ".",                           --  Integration test sources
-      "../../tls/src"                --  TLS transport sources
-   );
+   for Source_Dirs use (".");
+   for Source_Files use ("tls_integration_test_runner.adb");
 
    for Object_Dir use "../../obj/tls_integration_tests";
    for Exec_Dir use "../../bin";

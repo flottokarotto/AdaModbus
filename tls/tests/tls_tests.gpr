@@ -1,0 +1,33 @@
+--  TLS_Tests.gpr - Self-contained pure-Ada SPARKTLS test suite
+--  Copyright (c) 2026 Florian Fischer
+--  SPDX-License-Identifier: MIT
+
+with "../adamodbus_tls.gpr";
+with "adamodbus";
+
+project TLS_Tests is
+
+   for Source_Dirs use (".");
+   for Object_Dir use "../obj/tests";
+   for Exec_Dir use "../bin";
+   for Create_Missing_Dirs use "True";
+   for Main use ("test_tls.adb");
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022",
+         "-gnatwa",
+         "-gnatw.X",
+         "-g",
+         "-Og");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("Ada") use ("-E");
+   end Binder;
+
+   package Builder is
+      for Switches ("Ada") use ("-j0");
+   end Builder;
+
+end TLS_Tests;

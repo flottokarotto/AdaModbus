@@ -68,7 +68,7 @@ jobs:
         uses: alire-project/setup-alire@v3
         with:
           version: ${{ env.ALIRE_VERSION }}
-          toolchain: gnat_native^15
+          toolchain: gnat_native^16
           cache: true
 
       - name: Cache Alire
@@ -85,7 +85,7 @@ jobs:
 
       - name: Setup
         run: |
-          alr toolchain --select gnat_native^15 gprbuild
+          alr toolchain --select gnat_native^16 gprbuild
           pip install -r tests/integration/requirements.txt
           chmod +x tests/integration/certs/generate_test_certs.sh
           tests/integration/certs/generate_test_certs.sh
@@ -99,13 +99,18 @@ jobs:
           ./bin/integration_test_runner
           pkill -f modbus_simulator.py || true
 
+      - name: Run SPARKTLS unit/loopback tests
+        run: |
+          cd tls && alr exec -- gprbuild -P tests/tls_tests.gpr
+          cd .. && ./tls/bin/test_tls
+
       - name: Run TLS tests
         run: |
           nohup python3 tests/integration/tls_modbus_server.py \
             --cert tests/integration/certs/server.crt \
             --key tests/integration/certs/server.key --port 8802 &
           sleep 1
-          cd tls && alr exec -- gprbuild -P ../tests/integration/tls_integration_tests.gpr -XSOCKET=openssl
+          cd tls && alr exec -- gprbuild -P ../tests/integration/tls_integration_tests.gpr
           cd .. && ./bin/tls_integration_test_runner
           pkill -f tls_modbus_server.py || true
 
@@ -181,10 +186,3 @@ jobs:
           alr build -- -XMAIN=master
           chmod +x run_ci_test.sh && ./run_ci_test.sh
           cd ../../..
-
-          # TLS loopback test
-          cd examples/embedded/cortex_m4_tls
-          alr build -- -XMBEDTLS_MODE=loopback
-          timeout 10 qemu-system-arm -M lm3s6965evb -nographic -semihosting \
-            -kernel bin/main_loopback_tls.elf 2>&1 | tee qemu.txt || true
-          grep -q "LOOPBACK TEST PASSED" qemu.txt

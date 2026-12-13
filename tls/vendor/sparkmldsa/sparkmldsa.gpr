@@ -1,0 +1,107 @@
+--  SPARKMLDSA build project (FIPS 204 ML-DSA in verified SPARK).
+--  Follows the SPARKMLKEM / SPARKTLS crate conventions: Alire-managed
+--  libkeccak, scenario variables, -fno-tree-vrp in optimised modes,
+--  and GNATprove 16 with COLIBRI.
+
+with "config/sparkmldsa_config.gpr";
+with "../libkeccak/libkeccak.gpr";
+library project SPARKMLDSA is
+
+   for Library_Name use "sparkmldsa";
+   for Library_Version use Project'Library_Name & ".so." & SPARKMLDSA_Config.Crate_Version;
+
+   for Source_Dirs use ("src");
+   for Object_Dir use "obj";
+   for Create_Missing_Dirs use "True";
+   for Library_Dir use "lib";
+
+   type Library_Type_Type is ("relocatable", "static", "static-pic");
+   Library_Type : Library_Type_Type :=
+     external ("SPARKMLDSA_LIBRARY_TYPE", external ("LIBRARY_TYPE", "static"));
+   for Library_Kind use Library_Type;
+
+   type Enabled_Kind is ("enabled", "disabled");
+   Compile_Checks   : Enabled_Kind := External ("SPARKMLDSA_COMPILE_CHECKS", "enabled");
+   Runtime_Checks   : Enabled_Kind := External ("SPARKMLDSA_RUNTIME_CHECKS", "disabled");
+   Style_Checks     : Enabled_Kind := External ("SPARKMLDSA_STYLE_CHECKS", "enabled");
+   Contracts_Checks : Enabled_Kind := External ("SPARKMLDSA_CONTRACTS", "disabled");
+
+   type Build_Kind is ("debug", "optimize", "native", "ctgrind");
+   Build_Mode : Build_Kind := External ("SPARKMLDSA_BUILD_MODE", "optimize");
+
+   Compile_Checks_Switches := ();
+   case Compile_Checks is
+      when "enabled" =>
+         Compile_Checks_Switches := ("-gnatwaeC.M.P.T.X");
+      when others => null;
+   end case;
+
+   Runtime_Checks_Switches := ();
+   case Runtime_Checks is
+      when "enabled" => null;
+      when others =>
+         Runtime_Checks_Switches := ("-gnatp");
+   end case;
+
+   Style_Checks_Switches := ();
+   case Style_Checks is
+      when "enabled" =>
+         Style_Checks_Switches := ("-gnaty-s");
+      when others => null;
+   end case;
+
+   Contracts_Switches := ();
+   case Contracts_Checks is
+      when "enabled" =>
+         Contracts_Switches := ("-gnata", "-gnatVa");
+      when others => null;
+   end case;
+
+   --  -fno-tree-vrp: guards against the GCC 14+/16 array-slice VRP miscompile
+   --  in optimised modes (see sparktls.gpr).
+   Build_Switches := ();
+   case Build_Mode is
+      when "optimize" =>
+         Build_Switches :=
+           ("-O3", "-gnatn", "-fno-tree-vrp");
+      when "native" =>
+         Build_Switches :=
+           ("-O3", "-gnatn", "-fno-tree-vrp", "-march=native", "-mtune=native",
+            "-fzero-call-used-regs=used");
+      when "debug" =>
+         Build_Switches := ("-g", "-O0");
+      when "ctgrind" =>
+         Build_Switches := ("-O2", "-g", "-fno-tree-vrp", "-fno-tree-vectorize");
+   end case;
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        Compile_Checks_Switches &
+        Build_Switches &
+        Runtime_Checks_Switches &
+        Style_Checks_Switches &
+        Contracts_Switches &
+        ("-fstack-usage",
+         "-ffunction-sections",
+         "-fdata-sections",
+         "-gnatQ");
+      for Local_Configuration_Pragmas use "sparkmldsa.adc";
+   end Compiler;
+
+   package Binder is
+      for Switches ("Ada") use ("-Es");
+   end Binder;
+
+   package Prove is
+      for Proof_Switches ("Ada") use ("--proof=progressive",
+                                      "--no-global-generation",
+                                      "--no-inlining",
+                                      "--no-loop-unrolling",
+                                      "--level=1",
+                                      "--prover=z3,cvc5,altergo",
+                                      "--timeout=15",
+                                      "--memlimit=2000",
+                                      "--report=statistics");
+   end Prove;
+
+end SPARKMLDSA;

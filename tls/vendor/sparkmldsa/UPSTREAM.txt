@@ -1,0 +1,6 @@
+Package:       sparkmldsa
+Repository:    https://github.com/docandrew/sparkmldsa.git
+Version:       0.0.1
+Commit:        90b56b6ff5ab5b953e2fcf501417040e0fd67e25
+License:       BSD-3-Clause
+Local-Changes: Added static config/sparkmldsa_config.gpr; relative `with "../libkeccak/libkeccak.gpr"`; omitted `-march=x86-64-v2` and `-fzero-call-used-regs=used` in optimize mode.

@@ -1,0 +1,58 @@
+Vendored pure-Ada/SPARK dependencies (zero Alire, zero C)
+================================================================
+
+1. sparktls
+   Repository:    https://github.com/flottokarotto/SPARKTLS.git
+   Version:       0.0.0
+   Commit:        d95253d38147f0c72b359d47886e21be454d1430
+   License:       BSD-3-Clause
+   Local-Changes: Added static config/sparktls_config.gpr with relative `with` paths; omitted `-march=native -mtune=native` in optimize mode; added `*libsparkentropy.a` to ld/sparktls_fips.ld.
+
+2. sparknacl (TweetNaCl in SPARK)
+   Repository:    https://github.com/rod-chapman/SPARKNaCl.git
+   Version:       4.0.1 (tag alire-4.0.1)
+   Commit:        8e3cc2e6a67826cbfb1e36559238e03cb024a706
+   License:       BSD-3-Clause
+   Local-Changes: Added static config/sparknacl_config.gpr (no Alire).
+
+3. sparkx509
+   Repository:    https://github.com/docandrew/sparkx509.git
+   Version:       0.0.1
+   Commit:        05aafe71040c003da74ca07b794c22401e8af292
+   License:       BSD-3-Clause
+   Local-Changes: Added static config/sparkx509_config.gpr (no Alire).
+
+4. sparktlscrypto
+   Repository:    https://github.com/flottokarotto/SPARKTLSCrypto.git (branch simple)
+   Version:       0.0.1
+   Commit:        b0c171b4fac04e35ab170db39d51d1f81be7f4b6
+   License:       BSD-3-Clause
+   Local-Changes: Added static config/sparktlscrypto_config.gpr (no Alire).
+
+5. sparkmlkem
+   Repository:    https://github.com/docandrew/sparkmlkem.git
+   Version:       0.0.1
+   Commit:        d9a8f03f16ac24921fbb22d975d7ba891c39aac0
+   License:       Apache-2.0
+   Local-Changes: Added static config/sparkmlkem_config.gpr; relative `with "../libkeccak/libkeccak.gpr"`; omitted `-march=x86-64-v2` in optimize mode.
+
+6. sparkmldsa
+   Repository:    https://github.com/docandrew/sparkmldsa.git
+   Version:       0.0.1
+   Commit:        90b56b6ff5ab5b953e2fcf501417040e0fd67e25
+   License:       BSD-3-Clause
+   Local-Changes: Added static config/sparkmldsa_config.gpr; relative `with "../libkeccak/libkeccak.gpr"`; omitted `-march=x86-64-v2` and `-fzero-call-used-regs=used` in optimize mode.
+
+7. sparkentropy
+   Repository:    https://github.com/docandrew/sparkentropy.git
+   Version:       0.0.1
+   Commit:        d92938ebf6cde3074dacc89a1da50a208f57af20
+   License:       BSD-3-Clause
+   Local-Changes: Added static config/sparkentropy_config.gpr; converted sparkentropy.gpr to static library project; added pure-Ada `src/timer/portable/sparkentropy-timer.adb` (`Ada.Real_Time.Clock`) as default (`portable` / `arm`).
+
+8. libkeccak
+   Repository:    https://github.com/damaki/libkeccak.git
+   Version:       3.0.0 (tag v3.0.0)
+   Commit:        f33be1c8120196d90f600b14d669b11d16149bf9
+   License:       BSD-3-Clause
+   Local-Changes: Added static config/libkeccak_config.gpr; added `-fno-tree-vrp` to optimize switches in libkeccak.gpr (GNAT 15/16 VRP workaround).

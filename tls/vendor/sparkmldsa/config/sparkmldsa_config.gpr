@@ -1,0 +1,5 @@
+abstract project Sparkmldsa_Config is
+   Crate_Version   := "0.0.1";
+   Upstream_URL    := "https://github.com/docandrew/sparkmldsa.git";
+   Upstream_Commit := "90b56b6ff5ab5b953e2fcf501417040e0fd67e25";
+end Sparkmldsa_Config;

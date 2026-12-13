@@ -142,8 +142,7 @@ Diese Packages haben **aktive Runtime-Checks** im Release-Modus:
 | `Ada_Modbus.Transport` | Plattformspezifisch |
 | `Ada_Modbus.Transport.TCP` | Socket-API |
 | `Ada_Modbus.Transport.Serial` | OS-API |
-| `Ada_Modbus.Transport.TLS` | AWS-Abhängigkeit (OpenSSL) |
-| `Ada_Modbus.Transport.TLS_Mbed` | mbedTLS-Bindings (Embedded) |
+| `Ada_Modbus.Transport.TLS` | Pure-Ada SPARKTLS / SPARKTLSCrypto (`tls/`) |
 
 ### Generischer Slave (SPARK)
 
@@ -234,16 +233,14 @@ alr build -- -XADAMODBUS_BUILD_MODE=release
 | Crate | Beschreibung |
 |-------|--------------|
 | `adamodbus` | Kern-Bibliothek (Protokoll-Kern SPARK-verifiziert) |
-| `adamodbus_tls` | TLS-Transport (benötigt AWS/OpenSSL) |
-| `adamodbus_tls_mbed` | TLS-Transport für Embedded (benötigt mbedTLS) |
+| `adamodbus_tls` | Pure-Ada TLS 1.3/1.2 Transport (SPARKTLS + SPARKTLSCrypto) |
 
 ### GPR-Projekte
 
 | Projekt | Beschreibung |
 |---------|--------------|
 | `adamodbus.gpr` | Kern-Bibliothek (SPARK-verifizierbar) |
-| `tls/adamodbus_tls.gpr` | TLS-Transport-Extension (AWS/OpenSSL) |
-| `tls_mbed/adamodbus_tls_mbed.gpr` | TLS-Transport für MCU (mbedTLS) |
+| `tls/adamodbus_tls.gpr` | TLS-Transport-Extension (vendored SPARKTLS, Pure Ada) |
 
 ### Lokale TLS-Entwicklung
 
@@ -253,127 +250,20 @@ Für lokale Entwicklung am TLS-Crate (bevor `adamodbus` im Alire-Index ist):
 cd tls
 alr pin adamodbus --use=..
 alr build
+
+# Selbsttest-Zertifikate & Ada TLS-Testsuite
+cd ..
+./tests/integration/certs/generate_test_certs.sh
+cd tls && alr exec -- gprbuild -P tests/tls_tests.gpr
+cd .. && ./tls/bin/test_tls
 ```
 
-### TLS mbedTLS für Embedded
+**Hinweis zu `adamodbus_tls`:**
+- Nutzt `SPARKTLS` (`flottokarotto/SPARKTLS`) und `SPARKTLSCrypto` (`flottokarotto/SPARKTLSCrypto`, Branch `simple`) unter `tls/vendor/`
+- Reine Ada/SPARK-Implementierung ohne OpenSSL-, AWS- oder C-Abhängigkeiten (benötigt GNAT 16+)
+- Unterstützt TLS 1.3 & TLS 1.2, mTLS, X.509-Kettenprüfung (PKCS#8 Private Keys)
 
-Für Embedded-Systeme (Cortex-M, etc.) mit mbedTLS statt AWS/OpenSSL:
-
-```bash
-cd tls_mbed
-alr pin adamodbus --use=..
-alr build
-```
-
-**Voraussetzungen:**
-- mbedTLS Library für Zielplattform kompiliert
-- Konfiguration in `tls_mbed/config/mbedtls_config.h`
-- Ca. 50-80 KB Flash, 15-20 KB RAM pro TLS-Session
-
-**Client-Beispiel:**
-```ada
---  TLS-Client verbinden (Zertifikat-Modus)
-Connection : TLS_Connection;
-Config : TLS_Config := (
-   Mode            => Auth_Certificate,
-   CA_Certificate  => CA_Cert'Address,
-   CA_Cert_Len     => CA_Cert'Length,
-   Verify_Peer     => True,
-   others          => <>);
-
-Connect (Connection, "192.168.1.100", 802, Config, 5000, Result);
-Send_Frame (Connection, Request, Result);
-Receive_Frame (Connection, Response, Resp_Len, 1000, Result);
-Disconnect (Connection);
-```
-
-**Server-Beispiel:**
-```ada
---  TLS-Server starten (Modbus Slave)
-Server : TLS_Server;
-Client : TLS_Connection;
-Config : TLS_Config := (
-   Mode            => Auth_Certificate,
-   Certificate     => Server_Cert'Address,
-   Certificate_Len => Server_Cert'Length,
-   Private_Key     => Server_Key'Address,
-   Private_Key_Len => Server_Key'Length,
-   Verify_Peer     => False,  --  Client-Zertifikat optional
-   others          => <>);
-
-Listen (Server, 802, Config, Result);
-loop
-   Accept_Connection (Server, Client, 30000, Result);
-   if Result = Success then
-      --  Handle client requests...
-      Disconnect (Client);
-   end if;
-end loop;
-Close_Server (Server);
-```
-
-**PSK-Beispiel (ohne Zertifikate):**
-```ada
---  Pre-Shared Key für ressourcenbeschränkte Geräte
---  Spart Flash/RAM im Vergleich zu X.509-Zertifikaten
-PSK_Secret : constant Byte_Array := (16#01#, 16#23#, ...);  --  16-32 Bytes
-PSK_ID     : constant Byte_Array := "modbus_client" & (1 => 0);  --  null-terminated
-
-Config : TLS_Config := (
-   Mode             => Auth_PSK,
-   PSK              => PSK_Secret'Address,
-   PSK_Len          => PSK_Secret'Length,
-   PSK_Identity     => PSK_ID'Address,
-   PSK_Identity_Len => PSK_ID'Length - 1,  --  ohne null-Terminator
-   others           => <>);
-
-Connect (Connection, "192.168.1.100", 802, Config, 5000, Result);
-```
-
-**Fehlerbehandlung:**
-```ada
---  Detaillierte Fehleranalyse nach fehlgeschlagener Operation
-Connect (Connection, Host, Port, Config, Timeout, Result);
-if Result /= Success then
-   --  Fehlerkategorie für Benutzer-Feedback
-   case Last_Error (Connection) is
-      when Certificate_Expired =>
-         Put_Line ("Zertifikat abgelaufen");
-      when Certificate_Verify_Failed =>
-         Put_Line ("Zertifikatsprüfung fehlgeschlagen");
-      when Connect_Failed =>
-         Put_Line ("Verbindung fehlgeschlagen");
-      when Handshake_Failure =>
-         Put_Line ("TLS-Handshake fehlgeschlagen");
-      when others =>
-         Put_Line ("Fehler: " & TLS_Error_Category'Image (Last_Error (Connection)));
-   end case;
-
-   --  Für Debugging: Raw mbedTLS Error Code
-   declare
-      Code : constant Integer := Last_Error_Code (Connection);
-   begin
-      --  Negative Hex-Werte, z.B. -0x7780 = Alert received
-      Put_Line ("mbedTLS Error: " & Integer'Image (Code));
-   end;
-end if;
-```
-
-**TLS_Error_Category Werte:**
-- `No_Error` - Kein Fehler
-- `Socket_Error`, `Connect_Failed`, `DNS_Error` - Netzwerk
-- `Certificate_Parse_Error`, `Certificate_Verify_Failed`, `Certificate_Expired` - Zertifikate
-- `Key_Parse_Error`, `Key_Invalid_Format`, `Key_Password_Required` - Private Keys
-- `Handshake_Timeout`, `Handshake_Failure`, `Alert_Received` - TLS Handshake
-- `PSK_Identity_Unknown`, `PSK_Key_Error` - PSK
-- `Memory_Error`, `RNG_Error`, `Internal_Error` - Runtime
-
-**QEMU-Test:**
-```bash
-cd examples/embedded/cortex_m4_tls
-alr build -- -XMBEDTLS_MODE=test
-./run_ci_test.sh
-```
+### Build-Modi (Tabelle)
 
 | Modus | Flags | Beschreibung |
 |-------|-------|--------------|
@@ -817,7 +707,7 @@ Ada_Modbus                         -- Haupt-Package, gemeinsame Typen
 ├── Ada_Modbus.Transport           -- Transport-Abstraktion
 │   ├── Ada_Modbus.Transport.Serial   -- Serielle Schnittstelle
 │   ├── Ada_Modbus.Transport.TCP      -- TCP/IP Sockets
-│   └── Ada_Modbus.Transport.TLS      -- TLS/SSL (AWS, Port 802)
+│   └── Ada_Modbus.Transport.TLS      -- TLS 1.3/1.2 (SPARKTLS, Port 802)
 ├── Ada_Modbus.Energy              -- Energy Management
 │   ├── Ada_Modbus.Energy.SG_Ready    -- Wärmepumpen (SG-Ready)
 │   ├── Ada_Modbus.Energy.Grid_Control -- §14a EnWG Netzsteuerung
@@ -1081,16 +971,13 @@ AdaModbus/
 ├── tls/                -- Separates Alire-Crate: adamodbus_tls
 │   ├── alire.toml
 │   ├── adamodbus_tls.gpr
-│   └── src/            -- TLS-Transport (AWS, Non-SPARK)
+│   ├── src/            -- TLS-Transport (SPARKTLS, Pure Ada)
+│   ├── tests/          -- Ada TLS Client/Server/mTLS Tests
+│   └── vendor/         -- Vendored SPARKTLS + SPARKTLSCrypto (simple)
 ├── examples/           -- Desktop-Beispiele (examples.gpr)
 │   └── embedded/       -- Embedded-Beispiele (eigene Alire-Crates)
 │       ├── stm32_rtu/
-│       ├── cortex_m4_tls/
 │       └── nucleo_h753_ksem_test/
-├── tls_mbed/           -- Separates Alire-Crate: adamodbus_tls_mbed
-│   ├── alire.toml
-│   ├── adamodbus_tls_mbed.gpr
-│   └── src/            -- TLS-Transport (mbedTLS, Embedded)
 ├── tests/
 ├── adamodbus.gpr       -- Kern-Bibliothek (SPARK-verifizierbar)
 ├── alire.toml          -- Alire-Crate: adamodbus

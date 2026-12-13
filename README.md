@@ -124,8 +124,7 @@ TLS is provided as separate crates to avoid pulling in dependencies when not nee
 
 | Crate | Backend | Platform | Use Case |
 |-------|---------|----------|----------|
-| `adamodbus_tls` | AWS / OpenSSL | Desktop (Windows, Linux) | Servers and workstations |
-| `adamodbus_tls_mbed` | mbedTLS | Embedded (Cortex-M) | Microcontrollers |
+| `adamodbus_tls` | SPARKTLS / SPARKTLSCrypto (Pure Ada) | Desktop (Linux, Windows) | Servers and workstations (zero OpenSSL/C) |
 
 ## Example Programs
 

@@ -8,7 +8,9 @@ bin/
 
 # Alire
 alire/
-config/
+/config/
+tls/config/
+examples/**/config/
 
 # GPRbuild
 *.bexch

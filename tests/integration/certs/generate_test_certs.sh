@@ -6,7 +6,7 @@
 #   - server.key, server.crt: Server certificate
 #   - client.key, client.crt: Client certificate (for mutual TLS)
 #
-# All certificates are self-signed and valid for localhost testing.
+# All certificates are self-signed/CA-signed PKCS#8 keys valid for localhost testing.
 #
 # SPDX-License-Identifier: MIT
 
@@ -22,24 +22,41 @@ echo "=== Generating Test Certificates for TLS Integration Tests ==="
 echo ""
 
 # Clean up old certificates
-rm -f *.key *.crt *.csr *.srl
+rm -f *.key *.crt *.csr *.srl *.cnf
 
-# 1. Generate CA key and certificate
+# 1. Generate CA key (PKCS#8) and certificate (WebPKI-compatible v3_ca without AKID issuer)
 echo "1. Generating CA certificate..."
-openssl genrsa -out ca.key $KEY_SIZE 2>/dev/null
-openssl req -new -x509 -days $DAYS -key ca.key -out ca.crt \
-    -subj "/CN=AdaModbus Test CA/O=AdaModbus/C=DE" 2>/dev/null
+cat > ca_ext.cnf << EOF
+[req]
+distinguished_name = dn
+x509_extensions = v3_ca
+prompt = no
+
+[dn]
+CN = AdaModbus Test CA
+O = AdaModbus
+C = DE
+
+[v3_ca]
+basicConstraints = critical, CA:TRUE
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+EOF
+
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:$KEY_SIZE -out ca.key 2>/dev/null
+openssl req -new -x509 -days $DAYS -key ca.key -out ca.crt -config ca_ext.cnf 2>/dev/null
+rm -f ca_ext.cnf
 echo "   Created: ca.key, ca.crt"
 
-# 2. Generate server key and CSR
+# 2. Generate server key (PKCS#8) and CSR
 echo "2. Generating server certificate..."
-openssl genrsa -out server.key $KEY_SIZE 2>/dev/null
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:$KEY_SIZE -out server.key 2>/dev/null
 openssl req -new -key server.key -out server.csr \
     -subj "/CN=localhost/O=AdaModbus/C=DE" 2>/dev/null
 
-# Create server certificate with SAN for localhost
+# Create server certificate with SAN for localhost and loopback IPs
 cat > server_ext.cnf << EOF
-authorityKeyIdentifier=keyid,issuer
+authorityKeyIdentifier=keyid
 basicConstraints=CA:FALSE
 keyUsage = digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth
@@ -47,7 +64,6 @@ subjectAltName = @alt_names
 
 [alt_names]
 DNS.1 = localhost
-DNS.2 = *.localhost
 IP.1 = 127.0.0.1
 IP.2 = ::1
 EOF
@@ -57,14 +73,14 @@ openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
 rm -f server.csr server_ext.cnf
 echo "   Created: server.key, server.crt"
 
-# 3. Generate client key and certificate (for mutual TLS)
+# 3. Generate client key (PKCS#8) and certificate (for mutual TLS)
 echo "3. Generating client certificate..."
-openssl genrsa -out client.key $KEY_SIZE 2>/dev/null
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:$KEY_SIZE -out client.key 2>/dev/null
 openssl req -new -key client.key -out client.csr \
     -subj "/CN=AdaModbus Test Client/O=AdaModbus/C=DE" 2>/dev/null
 
 cat > client_ext.cnf << EOF
-authorityKeyIdentifier=keyid,issuer
+authorityKeyIdentifier=keyid
 basicConstraints=CA:FALSE
 keyUsage = digitalSignature
 extendedKeyUsage = clientAuth

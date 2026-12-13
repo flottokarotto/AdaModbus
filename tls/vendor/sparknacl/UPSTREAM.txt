@@ -1,0 +1,6 @@
+Package:       sparknacl
+Repository:    https://github.com/rod-chapman/SPARKNaCl.git
+Version:       4.0.1 (tag alire-4.0.1)
+Commit:        8e3cc2e6a67826cbfb1e36559238e03cb024a706
+License:       BSD-3-Clause
+Local-Changes: Added static config/sparknacl_config.gpr (no Alire).

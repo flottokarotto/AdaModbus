@@ -1,0 +1,6 @@
+Package:       libkeccak
+Repository:    https://github.com/damaki/libkeccak.git
+Version:       3.0.0 (tag v3.0.0)
+Commit:        f33be1c8120196d90f600b14d669b11d16149bf9
+License:       BSD-3-Clause
+Local-Changes: Added static config/libkeccak_config.gpr; added `-fno-tree-vrp` to optimize switches in libkeccak.gpr.
