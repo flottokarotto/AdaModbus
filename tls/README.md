@@ -19,7 +19,7 @@ alr build
 
 ## Vendored Dependencies
 
-All pure-Ada/SPARK TLS and crypto crates are vendored under `tls/vendor/` (see `tls/vendor/VERSIONS.txt`, `tls/NOTICE`, and `tls/THIRD_PARTY_LICENSES.txt`):
+All pure-Ada/SPARK TLS and crypto crates are vendored under `tls/vendor/` (see `tls/vendor/VERSIONS.txt`, `../NOTICE`, and `../THIRD_PARTY_LICENSES.txt`):
 
 - `sparktls` (`https://github.com/flottokarotto/SPARKTLS`)
 - `sparktlscrypto` (`https://github.com/flottokarotto/SPARKTLSCrypto`, branch `simple`)

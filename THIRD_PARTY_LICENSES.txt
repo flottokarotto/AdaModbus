@@ -1,15 +1,16 @@
 THIRD-PARTY SOFTWARE LICENSES
 =============================
 
-While ada-smtp-client itself (src/, examples/, tests/, scripts/) is
-licensed under the BSD Zero Clause License (see LICENSE), compiled
-binaries link against the vendored Ada/SPARK dependencies below.
+While AdaModbus itself (src/, examples/, tests/, tools/, tls/src/, tls/tests/)
+is licensed under the MIT License (see LICENSE), the core `adamodbus` crate
+has no vendored third-party code, whereas `adamodbus_tls` links against the
+vendored pure-Ada/SPARK dependencies under tls/vendor/ listed below.
 Include this file alongside NOTICE in documentation or accompanying
-materials when distributing binaries.
+materials when distributing binaries built with `adamodbus_tls`.
 
-=======================================================
-1. sparktls (https://github.com/docandrew/SPARKTLS.git)
-=======================================================
+==========================================================
+1. sparktls (https://github.com/flottokarotto/SPARKTLS.git)
+==========================================================
 
 BSD 3-Clause License
 
@@ -106,7 +107,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 =======================================================================
-4. sparktlscrypto (https://github.com/flottokarotto/SPARKTLSCrypto.git)
+4. sparktlscrypto (https://github.com/flottokarotto/SPARKTLSCrypto.git, branch simple)
 =======================================================================
 
 BSD 3-Clause License
@@ -418,9 +419,9 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-==================================================================
-9. AdaCore RecordFlux Generated Code in vendor/sparktls/generated/
-==================================================================
+======================================================================
+9. AdaCore RecordFlux Generated Code in tls/vendor/sparktls/generated/
+======================================================================
 
 Copyright (C) 2018-2026 AdaCore
 SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
@@ -444,3 +445,20 @@ provisions of the License conflict with the conditions of the GPLv2, you
 may retroactively and prospectively choose to deem waived or otherwise
 exclude such sections of the License, but only in their entirety and only
 with respect to the Combined Software.
+
+===========================================================================
+10. Optional Example Submodules & Test-Only Dependencies (Not in Libraries)
+===========================================================================
+
+- STM32CubeH7 (https://github.com/STMicroelectronics/STM32CubeH7.git)
+  Optional git submodule in examples/embedded/nucleo_h753_ksem_test/STM32CubeH7
+  License: BSD-3-Clause
+
+- lwIP (https://github.com/lwip-tcpip/lwip.git)
+  Optional git submodule in examples/embedded/nucleo_h753_ksem_test/lwip
+  License: BSD-3-Clause
+
+- AUnit
+  Alire test dependency used only by tests/aunit_tests.gpr (not linked into
+  libadamodbus.a or libadamodbus_tls.a)
+  License: GPL-3.0-or-later WITH GCC-exception-3.1

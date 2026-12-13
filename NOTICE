@@ -1,15 +1,18 @@
 NOTICE
 ======
 
-adamodbus_tls (tls/src/, tls/tests/)
+AdaModbus (src/, examples/, tests/, tools/, tls/src/, tls/tests/)
   Copyright (c) 2026 Florian Fischer
-  Licensed under the MIT License; see ../LICENSE.
+  Licensed under the MIT License; see LICENSE.
 
-This crate vendors third-party Ada/SPARK libraries under tls/vendor/.
-Compiled binaries incorporate code from those dependencies and must be
-accompanied by the copyright notices below together with the full license
-texts in THIRD_PARTY_LICENSES.txt (e.g. in product documentation or
-accompanying materials).
+The core `adamodbus` crate has no vendored third-party code.
+
+The `adamodbus_tls` crate (tls/) vendors third-party pure-Ada/SPARK
+libraries under tls/vendor/. Compiled binaries using `adamodbus_tls`
+incorporate code from those dependencies and must be accompanied by the
+copyright notices below together with the full license texts in
+THIRD_PARTY_LICENSES.txt (e.g. in product documentation or accompanying
+materials).
 
 ------------------------------------------------------------------------
 1. sparktls (https://github.com/flottokarotto/SPARKTLS.git)
@@ -41,7 +44,7 @@ Copyright (c) 2021 Protean Code Limited. All rights reserved.
 Original library code Copyright (c) 2026, Jon Andrew.
 
 ------------------------------------------------------------------------
-4. sparktlscrypto (https://github.com/flottokarotto/SPARKTLSCrypto.git)
+4. sparktlscrypto (https://github.com/flottokarotto/SPARKTLSCrypto.git, branch simple)
    License: BSD-3-Clause (Copyright (c) 2026, Jon Andrew; Copyright (c) 2026, Florian Fischer)
 ------------------------------------------------------------------------
 
@@ -95,3 +98,20 @@ the SHAKE-256 conditioning sponge.
 
 Copyright (c) 2019, Daniel King
 All rights reserved.
+
+========================================================================
+Optional Example Submodules & Test-Only Dependencies (Not in Libraries)
+========================================================================
+
+- STM32CubeH7 (https://github.com/STMicroelectronics/STM32CubeH7.git)
+  Optional git submodule in examples/embedded/nucleo_h753_ksem_test/STM32CubeH7
+  License: BSD-3-Clause
+
+- lwIP (https://github.com/lwip-tcpip/lwip.git)
+  Optional git submodule in examples/embedded/nucleo_h753_ksem_test/lwip
+  License: BSD-3-Clause
+
+- AUnit
+  Alire test dependency used only by tests/aunit_tests.gpr (not linked into
+  libadamodbus.a or libadamodbus_tls.a)
+  License: GPL-3.0-or-later WITH GCC-exception-3.1
