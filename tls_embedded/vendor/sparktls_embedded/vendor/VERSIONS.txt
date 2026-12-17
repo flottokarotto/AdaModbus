@@ -1,0 +1,42 @@
+Vendored minimal ZFP/light pure-Ada/SPARK crypto dependencies (zero Alire, zero C)
+================================================================================
+
+1. sparknacl (TweetNaCl in SPARK)
+   Repository:    https://github.com/rod-chapman/SPARKNaCl.git
+   Version:       4.0.1 (tag alire-4.0.1)
+   Commit:        8e3cc2e6a67826cbfb1e36559238e03cb024a706
+   License:       BSD-3-Clause (vendor/sparknacl/LICENCE.md)
+   Included:      Core, Utils, Car, Stream (ChaCha20), MAC (Poly1305), AES,
+                  Scalar (X25519 without base table), Sign (Ed25519),
+                  Hashing.SHA512, Sanitize subunits.
+   Excluded:      Debug/PDebug, Cryptobox, Secretbox, RFSB509, SHA256/SHA384, HKDF.
+
+2. sparktlscrypto (branch simple)
+   Repository:    https://github.com/flottokarotto/SPARKTLSCrypto.git (branch simple)
+   Version:       0.0.1
+   Commit:        b0c171b4fac04e35ab170db39d51d1f81be7f4b6
+   License:       BSD-3-Clause (vendor/sparktlscrypto/LICENSE, NOTICE)
+   Included:      Hashing.SHA256 (streaming), MAC (HMAC-SHA256), HKDF (SHA-256),
+                  Poly1305 (64-bit limb scalar), AES_GCM (optional).
+   Excluded:      X25519/Fiat_* (uses U128/Big_Integers & 59 KB Ed25519 table),
+                  P256/P384 (189/230 KB tables), RSA, SHA1/SHA384/SHA512, Base64,
+                  ChaCha20_Poly1305 (reimplemented without secondary stack).
+
+3. sparkmlkem (FIPS 203 ML-KEM in SPARK, optional via TLS_PQ_KEX=enabled)
+   Repository:    https://github.com/docandrew/sparkmlkem.git
+   Version:       0.0.1
+   Commit:        d9a8f03f16ac24921fbb22d975d7ba891c39aac0
+   License:       Apache-2.0 (vendor/sparkmlkem/LICENSE, NOTICE)
+   Included:      MLKEM, Compressed_Widths, Generic_KEM, ML_KEM_768.
+   Excluded:      ML_KEM_1024.
+
+4. libkeccak (generic pure-Ada/SPARK SHA-3/SHAKE, optional via TLS_PQ_KEX=enabled)
+   Repository:    https://github.com/damaki/libkeccak.git
+   Version:       3.0.0 (tag v3.0.0)
+   Commit:        f33be1c8120196d90f600b14d669b11d16149bf9
+   License:       BSD-3-Clause (vendor/libkeccak/LICENSE)
+   Included:      Minimal SHA3 + SHAKE closure (Keccak.Types, Padding,
+                  Generic_KeccakF + Byte_Lanes + Lane_Complementing_Permutation,
+                  Generic_Sponge, Generic_Duplex, Generic_Hash, Generic_XOF,
+                  Keccak_1600 + Rounds_24, SHA3, SHAKE).
+   Excluded:      Ascon, Gimli, KangarooTwelve, Parallel_Hash, Ketje, KMAC, x86_64 SIMD.

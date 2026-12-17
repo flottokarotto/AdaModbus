@@ -1,18 +1,19 @@
 NOTICE
 ======
 
-AdaModbus (src/, examples/, tests/, tools/, tls/src/, tls/tests/)
+AdaModbus (src/, examples/, tests/, tools/, tls/src/, tls/tests/,
+           tls_embedded/src/, tls_embedded/tests/)
   Copyright (c) 2026 Florian Fischer
   Licensed under the MIT License; see LICENSE.
 
 The core `adamodbus` crate has no vendored third-party code.
 
-The `adamodbus_tls` crate (tls/) vendors third-party pure-Ada/SPARK
-libraries under tls/vendor/. Compiled binaries using `adamodbus_tls`
-incorporate code from those dependencies and must be accompanied by the
-copyright notices below together with the full license texts in
-THIRD_PARTY_LICENSES.txt (e.g. in product documentation or accompanying
-materials).
+The `adamodbus_tls` (tls/) and `adamodbus_tls_embedded` (tls_embedded/) crates
+vendor third-party pure-Ada/SPARK libraries under tls/vendor/ and
+tls_embedded/vendor/. Compiled binaries using those TLS crates incorporate
+code from those dependencies and must be accompanied by the copyright notices
+below together with the full license texts in THIRD_PARTY_LICENSES.txt (e.g.
+in product documentation or accompanying materials).
 
 ------------------------------------------------------------------------
 1. sparktls (https://github.com/flottokarotto/SPARKTLS.git)
@@ -99,6 +100,17 @@ the SHAKE-256 conditioning sponge.
 Copyright (c) 2019, Daniel King
 All rights reserved.
 
+------------------------------------------------------------------------
+9. sparktls-embedded (https://github.com/flottokarotto/sparktls-embedded.git)
+   License: BSD-3-Clause (Copyright (c) 2026, Florian Fischer; Copyright (c) 2026, Jon Andrew)
+------------------------------------------------------------------------
+
+Derived from `SPARKTLS` (`docandrew/SPARKTLS`) and re-engineered for ZFP /
+`light` bare-metal targets. Vendors minimal subsets of `SPARKNaCl`,
+`SPARKTLSCrypto` (`simple`), `sparkmlkem` (Apache-2.0, optional via
+`TLS_PQ_KEX=enabled`), and `libkeccak` (optional via `TLS_PQ_KEX=enabled`)
+under tls_embedded/vendor/sparktls_embedded/vendor/.
+
 ========================================================================
 Optional Example Submodules & Test-Only Dependencies (Not in Libraries)
 ========================================================================
@@ -113,5 +125,5 @@ Optional Example Submodules & Test-Only Dependencies (Not in Libraries)
 
 - AUnit
   Alire test dependency used only by tests/aunit_tests.gpr (not linked into
-  libadamodbus.a or libadamodbus_tls.a)
+  libadamodbus.a, libadamodbus_tls.a, or libadamodbus_tls_embedded.a)
   License: GPL-3.0-or-later WITH GCC-exception-3.1

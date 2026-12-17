@@ -104,6 +104,15 @@ jobs:
           cd tls && alr exec -- gprbuild -P tests/tls_tests.gpr
           cd .. && ./tls/bin/test_tls
 
+      - name: Run TLS_Embedded native tests (Classic + PQ)
+        run: |
+          alr exec -- gprbuild -p -P tls_embedded/tests/tls_embedded_tests.gpr \
+            -XTLS_ARCH=host -XADAMODBUS_ARCH=host -XTLS_PQ_KEX=disabled -XTLS_CONTRACTS=enabled
+          ./tls_embedded/bin/test_tls_embedded
+          alr exec -- gprbuild -p -P tls_embedded/tests/tls_embedded_tests.gpr \
+            -XTLS_ARCH=host -XADAMODBUS_ARCH=host -XTLS_PQ_KEX=enabled -XTLS_CONTRACTS=disabled
+          ./tls_embedded/bin/test_tls_embedded
+
       - name: Run TLS tests
         run: |
           nohup python3 tests/integration/tls_modbus_server.py \
@@ -186,3 +195,12 @@ jobs:
           alr build -- -XMAIN=master
           chmod +x run_ci_test.sh && ./run_ci_test.sh
           cd ../../..
+
+          # Bare-metal TLS 1.3 QEMU test (classic X25519 on lm3s6965evb + PQ cross-build on stm32f4)
+          alr exec -- gprbuild -p -P examples/embedded/cortex_m4_tls/cortex_m4_tls.gpr \
+            -XTARGET=lm3s6965evb -XTLS_ARCH=lm3s -XADAMODBUS_ARCH=lm3s -XTLS_PQ_KEX=disabled
+          chmod +x examples/embedded/cortex_m4_tls/run_ci_test.sh
+          ./examples/embedded/cortex_m4_tls/run_ci_test.sh
+
+          alr exec -- gprbuild -p -P examples/embedded/cortex_m4_tls/cortex_m4_tls.gpr \
+            -XTARGET=stm32f4 -XTLS_ARCH=stm32f4 -XADAMODBUS_ARCH=stm32f4 -XTLS_PQ_KEX=enabled

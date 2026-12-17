@@ -1,0 +1,8 @@
+obj/
+lib/
+bin/
+alire/
+config/
+*.txt
+!vendor/VERSIONS.txt
+tests/interop/certs/

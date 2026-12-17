@@ -1,0 +1,27 @@
+SPARKTLS Embedded
+=================
+
+Copyright (c) 2026, Florian Fischer
+Copyright (c) 2026, Jon Andrew
+SPARKTLS Embedded is licensed under the BSD 3-Clause License. See LICENSE.
+
+This library is derived from `SPARKTLS` (`docandrew/SPARKTLS`, Copyright (c)
+2026 Jon Andrew), re-engineered for ZFP / `light` bare-metal targets with zero
+C code, zero RecordFlux-generated sources, zero heap allocation, and zero
+OS/filesystem dependencies.
+
+Vendored Third-Party Crypto Units (Pure Ada / SPARK)
+----------------------------------------------------
+
+Minimal subsets of the following pure-Ada/SPARK libraries are vendored under
+`vendor/` (see `vendor/VERSIONS.txt` for exact upstream commits and included
+units):
+
+- SPARKNaCl (`rod-chapman/SPARKNaCl`, v4.0.1)
+  BSD 3-Clause License — `vendor/sparknacl/LICENCE.md`
+- SPARKTLSCrypto (`flottokarotto/SPARKTLSCrypto`, branch `simple`, v0.0.1)
+  BSD 3-Clause License — `vendor/sparktlscrypto/LICENSE`, `vendor/sparktlscrypto/NOTICE`
+- sparkmlkem (`docandrew/sparkmlkem`, v0.0.1, optional via `TLS_PQ_KEX=enabled`)
+  Apache-2.0 License — `vendor/sparkmlkem/LICENSE`, `vendor/sparkmlkem/NOTICE`
+- libkeccak (`damaki/libkeccak`, v3.0.0, optional via `TLS_PQ_KEX=enabled`)
+  BSD 3-Clause License — `vendor/libkeccak/LICENSE`

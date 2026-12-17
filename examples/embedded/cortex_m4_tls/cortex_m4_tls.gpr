@@ -1,0 +1,83 @@
+--  Embedded TLS Example - Pure-Ada Cortex-M + sparktls-embedded
+--
+--  Build (classic X25519 for QEMU lm3s6965evb, 64 KB RAM):
+--    gprbuild -p -P cortex_m4_tls.gpr -XTARGET=lm3s6965evb \
+--      -XTLS_ARCH=lm3s -XADAMODBUS_ARCH=lm3s -XTLS_PQ_KEX=disabled
+--
+--  Build (PQ hybrid X25519MLKEM768 for STM32F4, >= 128 KB RAM):
+--    gprbuild -p -P cortex_m4_tls.gpr -XTARGET=stm32f4 \
+--      -XTLS_ARCH=stm32f4 -XADAMODBUS_ARCH=stm32f4 -XTLS_PQ_KEX=enabled
+--
+--  Run in QEMU:
+--    qemu-system-arm -M lm3s6965evb -nographic -semihosting \
+--      -kernel bin/main_loopback_tls.elf
+
+with "../../../tls_embedded/adamodbus_tls_embedded.gpr";
+
+project Cortex_M4_TLS is
+
+   type Target_Type is ("lm3s6965evb", "stm32f4");
+   Target_Name : Target_Type := external ("TARGET", "lm3s6965evb");
+
+   for Source_Dirs use ("src", "../shared");
+   for Excluded_Source_Files use
+     ("lwip_bindings.ads",
+      "lwip_bindings.adb",
+      "modbus_tcp_master.ads",
+      "modbus_tcp_master.adb",
+      "tcp_client.ads",
+      "tcp_client.adb",
+      "uart_console.ads",
+      "uart_console.adb");
+
+   for Object_Dir use
+     "obj/" & Target_Name & "/" &
+     external ("TLS_PQ_KEX", "disabled") & "_aes_" &
+     external ("TLS_CIPHER_AES_GCM", "enabled");
+   for Exec_Dir use "bin";
+   for Create_Missing_Dirs use "True";
+   for Main use ("main_loopback_tls.adb");
+
+   for Target use "arm-eabi";
+   for Languages use ("Ada");
+
+   case Target_Name is
+      when "lm3s6965evb" =>
+         for Runtime ("Ada") use "light-lm3s";
+      when "stm32f4" =>
+         for Runtime ("Ada") use "light-stm32f4";
+   end case;
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022",
+         "-gnatw.X",
+         "-Os",
+         "-fno-tree-vrp",
+         "-gnatn",
+         "-gnatp",
+         "-ffunction-sections",
+         "-fdata-sections",
+         "-fstack-usage");
+   end Compiler;
+
+   Stack_Flag := ();
+   case Target_Name is
+      when "lm3s6965evb" =>
+         Stack_Flag := ("-Wl,--defsym=__stack_size=20480");
+      when "stm32f4" =>
+         Stack_Flag := ("-Wl,--defsym=__stack_size=49152");
+   end case;
+
+   package Linker is
+      for Default_Switches ("Ada") use
+        ("-Wl,--gc-sections",
+         "-Wl,--print-memory-usage") & Stack_Flag;
+   end Linker;
+
+   package Builder is
+      for Switches ("Ada") use ("-j0");
+      for Executable_Suffix use ".elf";
+   end Builder;
+
+end Cortex_M4_TLS;

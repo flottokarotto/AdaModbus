@@ -1,0 +1,36 @@
+--  TLS_Embedded_Tests.gpr - Native test suite for AdaModbus TLS_Embedded
+--  Copyright (c) 2026 Florian Fischer
+--  SPDX-License-Identifier: MIT
+
+with "../adamodbus_tls_embedded.gpr";
+
+project TLS_Embedded_Tests is
+
+   for Source_Dirs use (".");
+   for Object_Dir use
+     "../obj/tests/" &
+     external ("TLS_PQ_KEX", "disabled") & "_aes_" &
+     external ("TLS_CIPHER_AES_GCM", "enabled");
+   for Exec_Dir use "../bin";
+   for Create_Missing_Dirs use "True";
+   for Main use ("test_tls_embedded.adb");
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022",
+         "-gnatwa",
+         "-gnatw.X",
+         "-g",
+         "-O2",
+         "-fno-tree-vrp");
+   end Compiler;
+
+   package Binder is
+      for Switches ("Ada") use ("-Es");
+   end Binder;
+
+   package Builder is
+      for Switches ("Ada") use ("-j0");
+   end Builder;
+
+end TLS_Embedded_Tests;

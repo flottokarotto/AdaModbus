@@ -1,0 +1,122 @@
+--  SPARKTLS Embedded - Minimal ZFP/light-compatible TLS 1.3 library in Pure Ada/SPARK
+--
+--  Scenario variables:
+--    TLS_PQ_KEX         : "disabled" (default) | "enabled" (adds X25519MLKEM768)
+--    TLS_CIPHER_AES_GCM : "enabled" (default) | "disabled" (ChaCha20-Poly1305 only)
+--    TLS_BUILD_MODE     : "size" (default) | "optimize" | "debug"
+--    TLS_CONTRACTS      : "disabled" (default) | "enabled"
+--    TLS_ARCH           : "host" (default) | arbitrary tag for separating obj/lib dirs
+
+library project Sparktls_Embedded is
+
+   for Library_Name use "sparktls_embedded";
+   for Library_Kind use "static";
+   for Create_Missing_Dirs use "True";
+
+   type PQ_KEX_Kind is ("disabled", "enabled");
+   PQ_KEX : PQ_KEX_Kind := external ("TLS_PQ_KEX", "disabled");
+
+   type Enabled_Kind is ("enabled", "disabled");
+   AES_GCM   : Enabled_Kind := external ("TLS_CIPHER_AES_GCM", "enabled");
+   Contracts : Enabled_Kind := external ("TLS_CONTRACTS", "disabled");
+
+   type Build_Kind is ("size", "optimize", "debug");
+   Build_Mode : Build_Kind := external ("TLS_BUILD_MODE", "size");
+
+   Arch_Tag := external ("TLS_ARCH", "host");
+
+   Variant_Dir := PQ_KEX & "_aes_" & AES_GCM & "_" & Build_Mode;
+   for Object_Dir  use "obj/" & Arch_Tag & "/" & Variant_Dir;
+   for Library_Dir use "lib/" & Arch_Tag & "/" & Variant_Dir;
+
+   Base_Src_Dirs :=
+     ("src",
+      "vendor/sparknacl/src",
+      "vendor/sparktlscrypto/src");
+
+   KEX_Src_Dirs := ();
+   case PQ_KEX is
+      when "disabled" =>
+         KEX_Src_Dirs := ("src/profile/classic", "src/kex/classic");
+      when "enabled" =>
+         KEX_Src_Dirs :=
+           ("src/profile/pq",
+            "src/kex/pq",
+            "vendor/sparkmlkem/src",
+            "vendor/libkeccak/src");
+   end case;
+
+   AEAD_Src_Dirs := ();
+   Excluded_Crypto := ();
+   case AES_GCM is
+      when "enabled" =>
+         AEAD_Src_Dirs := ("src/aead/chacha_aes");
+      when "disabled" =>
+         AEAD_Src_Dirs := ("src/aead/chacha_only");
+         Excluded_Crypto :=
+           ("sparktlscrypto-aes_gcm.ads",
+            "sparktlscrypto-aes_gcm.adb",
+            "sparknacl-aes.ads",
+            "sparknacl-aes.adb");
+   end case;
+
+   for Source_Dirs use Base_Src_Dirs & KEX_Src_Dirs & AEAD_Src_Dirs;
+   for Excluded_Source_Files use Excluded_Crypto;
+
+   Build_Switches := ();
+   case Build_Mode is
+      when "size" =>
+         --  -fno-tree-vrp works around GNAT 15/16 VRP miscompilation on SHA-256/crypto
+         Build_Switches :=
+           ("-Os",
+            "-fno-tree-vrp",
+            "-gnatn",
+            "-gnatp");
+      when "optimize" =>
+         Build_Switches :=
+           ("-O2",
+            "-fno-tree-vrp",
+            "-gnatn",
+            "-gnatp");
+      when "debug" =>
+         Build_Switches :=
+           ("-g",
+            "-Og",
+            "-gnato13");
+   end case;
+
+   Contracts_Switches := ();
+   case Contracts is
+      when "enabled" =>
+         Contracts_Switches := ("-gnata");
+      when others =>
+         null;
+   end case;
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022",
+         "-gnatw.X",
+         "-ffunction-sections",
+         "-fdata-sections",
+         "-fstack-usage") &
+        Build_Switches &
+        Contracts_Switches;
+      for Local_Configuration_Pragmas use "sparktls_embedded.adc";
+   end Compiler;
+
+   package Builder is
+      for Switches ("Ada") use ("-j0");
+   end Builder;
+
+   package Prove is
+      for Proof_Switches ("Ada") use
+        ("--proof=per_path",
+         "--level=1",
+         "--timeout=30",
+         "--steps=25000",
+         "--memlimit=2000",
+         "--report=statistics");
+   end Prove;
+
+end Sparktls_Embedded;

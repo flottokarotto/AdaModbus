@@ -1,12 +1,14 @@
 THIRD-PARTY SOFTWARE LICENSES
 =============================
 
-While AdaModbus itself (src/, examples/, tests/, tools/, tls/src/, tls/tests/)
-is licensed under the MIT License (see LICENSE), the core `adamodbus` crate
-has no vendored third-party code, whereas `adamodbus_tls` links against the
-vendored pure-Ada/SPARK dependencies under tls/vendor/ listed below.
-Include this file alongside NOTICE in documentation or accompanying
-materials when distributing binaries built with `adamodbus_tls`.
+While AdaModbus itself (src/, examples/, tests/, tools/, tls/src/, tls/tests/,
+tls_embedded/src/, tls_embedded/tests/) is licensed under the MIT License
+(see LICENSE), the core `adamodbus` crate has no vendored third-party code,
+whereas `adamodbus_tls` and `adamodbus_tls_embedded` link against the vendored
+pure-Ada/SPARK dependencies under tls/vendor/ and tls_embedded/vendor/ listed
+below. Include this file alongside NOTICE in documentation or accompanying
+materials when distributing binaries built with `adamodbus_tls` or
+`adamodbus_tls_embedded`.
 
 ==========================================================
 1. sparktls (https://github.com/flottokarotto/SPARKTLS.git)
@@ -420,7 +422,47 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ======================================================================
-9. AdaCore RecordFlux Generated Code in tls/vendor/sparktls/generated/
+9. sparktls-embedded (https://github.com/flottokarotto/sparktls-embedded.git)
+======================================================================
+
+BSD 3-Clause License
+
+Copyright (c) 2026, Florian Fischer
+Copyright (c) 2026, Jon Andrew
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Note: `sparktls-embedded` additionally vendors minimal ZFP/light subsets of
+`sparknacl` (section 2), `sparktlscrypto` (section 4), `sparkmlkem`
+(section 5, Apache-2.0, when `TLS_PQ_KEX=enabled`), and `libkeccak`
+(section 8, when `TLS_PQ_KEX=enabled`) under
+`tls_embedded/vendor/sparktls_embedded/vendor/`.
+
+======================================================================
+10. AdaCore RecordFlux Generated Code in tls/vendor/sparktls/generated/
 ======================================================================
 
 Copyright (C) 2018-2026 AdaCore
@@ -447,7 +489,7 @@ exclude such sections of the License, but only in their entirety and only
 with respect to the Combined Software.
 
 ===========================================================================
-10. Optional Example Submodules & Test-Only Dependencies (Not in Libraries)
+11. Optional Example Submodules & Test-Only Dependencies (Not in Libraries)
 ===========================================================================
 
 - STM32CubeH7 (https://github.com/STMicroelectronics/STM32CubeH7.git)
@@ -460,5 +502,5 @@ with respect to the Combined Software.
 
 - AUnit
   Alire test dependency used only by tests/aunit_tests.gpr (not linked into
-  libadamodbus.a or libadamodbus_tls.a)
+  libadamodbus.a, libadamodbus_tls.a, or libadamodbus_tls_embedded.a)
   License: GPL-3.0-or-later WITH GCC-exception-3.1

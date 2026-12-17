@@ -1,0 +1,23 @@
+name = "adamodbus_tls_embedded"
+description = "Pure-Ada/SPARK ZFP/light-compatible TLS 1.3 transport for AdaModbus using sparktls-embedded"
+version = "1.0.0"
+licenses = "MIT"
+authors = ["Florian Fischer <florian.j.a.fischer@icloud.com>"]
+maintainers = ["Florian Fischer <florian.j.a.fischer@icloud.com>"]
+maintainers-logins = ["flottokarotto"]
+
+tags = ["modbus", "tls", "spark", "embedded", "zfp", "security", "pq"]
+
+project-files = ["adamodbus_tls_embedded.gpr"]
+
+[gpr-externals]
+TLS_PQ_KEX = ["disabled", "enabled"]
+TLS_CIPHER_AES_GCM = ["enabled", "disabled"]
+TLS_BUILD_MODE = ["size", "optimize", "debug"]
+TLS_CONTRACTS = ["disabled", "enabled"]
+TLS_ARCH = ["host", "lm3s", "stm32f4", "cortex-m4"]
+ADAMODBUS_BUILD_MODE = ["debug", "release"]
+ADAMODBUS_ARCH = ["default", "host", "lm3s", "stm32f4", "cortex-m4"]
+
+[[depends-on]]
+gnat = ">=15"

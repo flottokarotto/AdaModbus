@@ -11,8 +11,9 @@ with System;
 package body Semihosting is
 
    --  Semihosting operation codes
-   SYS_WRITEC : constant := 16#03#;  --  Write character
-   SYS_EXIT   : constant := 16#18#;  --  Exit (angel_SWIreason_ReportException)
+   SYS_WRITEC        : constant := 16#03#;  --  Write character
+   SYS_EXIT          : constant := 16#18#;  --  Exit (angel_SWIreason_ReportException)
+   SYS_EXIT_EXTENDED : constant := 16#20#;  --  Exit with explicit status code
 
    --  ADP_Stopped_ApplicationExit reason code
    ADP_Stopped_ApplicationExit : constant := 16#20026#;
@@ -128,11 +129,13 @@ package body Semihosting is
    --------------
 
    procedure Exit_App (Exit_Code : Unsigned_32) is
-      --  Parameter block for SYS_EXIT: [reason, exit_code]
+      --  Parameter block for SYS_EXIT_EXTENDED: [reason, exit_code]
       Params : aliased array (0 .. 1) of Unsigned_32 :=
         [ADP_Stopped_ApplicationExit, Exit_Code];
    begin
-      Semihost_Call (SYS_EXIT, Params'Address);
+      Semihost_Call (SYS_EXIT_EXTENDED, Params'Address);
+      --  Fallback to SYS_EXIT if extended exit is unsupported
+      Semihost_Call (SYS_EXIT, System'To_Address (ADP_Stopped_ApplicationExit));
       --  Should not return, but loop just in case
       loop
          null;

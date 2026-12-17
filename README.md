@@ -125,6 +125,7 @@ TLS is provided as separate crates to avoid pulling in dependencies when not nee
 | Crate | Backend | Platform | Use Case |
 |-------|---------|----------|----------|
 | `adamodbus_tls` | SPARKTLS / SPARKTLSCrypto (Pure Ada) | Desktop (Linux, Windows) | Servers and workstations (zero OpenSSL/C) |
+| `adamodbus_tls_embedded` | `sparktls-embedded` (Pure Ada ZFP/`light`) | Embedded (ARM Cortex-M) & Desktop | Bare-metal MCUs (TLS 1.3, mTLS, optional `X25519MLKEM768`) |
 
 ## Example Programs
 
@@ -150,12 +151,12 @@ TLS is provided as separate crates to avoid pulling in dependencies when not nee
 
 ## License
 
-- **AdaModbus** (`src/`, `examples/`, `tests/`, `tools/`, `tls/src/`, `tls/tests/`): [MIT](LICENSE)
-- **Third-party & vendored dependencies** (used by `adamodbus_tls` under `tls/vendor/`): see [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)
+- **AdaModbus** (`src/`, `examples/`, `tests/`, `tools/`, `tls/src/`, `tls/tests/`, `tls_embedded/src/`, `tls_embedded/tests/`): [MIT](LICENSE)
+- **Third-party & vendored dependencies** (used by `adamodbus_tls` under `tls/vendor/` and `adamodbus_tls_embedded` under `tls_embedded/vendor/`): see [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)
 
 | Component | License | Location |
 |-----------|---------|----------|
-| AdaModbus (`adamodbus`, `adamodbus_tls` wrapper) | MIT | [LICENSE](LICENSE) |
-| `sparktls`, `sparktlscrypto` (`simple`), `sparkx509`, `sparknacl`, `sparkmldsa`, `sparkentropy`, `libkeccak` | BSD-3-Clause | `tls/vendor/` |
-| `sparkmlkem` | Apache-2.0 | `tls/vendor/sparkmlkem/` |
+| AdaModbus (`adamodbus`, `adamodbus_tls`, `adamodbus_tls_embedded` wrappers) | MIT | [LICENSE](LICENSE) |
+| `sparktls`, `sparktlscrypto` (`simple`), `sparktls-embedded`, `sparkx509`, `sparknacl`, `sparkmldsa`, `sparkentropy`, `libkeccak` | BSD-3-Clause | `tls/vendor/`, `tls_embedded/vendor/` |
+| `sparkmlkem` | Apache-2.0 | `tls/vendor/sparkmlkem/`, `tls_embedded/vendor/sparktls_embedded/vendor/sparkmlkem/` |
 | RecordFlux generated TLS code | Apache-2.0 WITH LLVM-exception | `tls/vendor/sparktls/generated/` |

@@ -1,0 +1,19 @@
+--  ZFP / light runtime restrictions for SPARKTLS Embedded
+pragma Restrictions (No_Allocators);
+pragma Restrictions (No_Anonymous_Allocators);
+pragma Restrictions (No_Delay);
+pragma Restrictions (No_Finalization);
+pragma Restrictions (No_Fixed_Point);
+pragma Restriction_Warnings (No_Floating_Point);
+pragma Restrictions (No_Implicit_Heap_Allocations);
+pragma Restrictions (No_Implicit_Protected_Object_Allocations);
+pragma Restrictions (No_Implicit_Task_Allocations);
+pragma Restrictions (No_Local_Protected_Objects);
+pragma Restrictions (Max_Protected_Entries => 0);
+pragma Restrictions (No_Recursion);
+pragma Restrictions (No_Relative_Delay);
+pragma Restrictions (No_Tasking);
+
+pragma Restriction_Warnings (No_Secondary_Stack);
+pragma Restriction_Warnings (No_Elaboration_Code);
+pragma Restriction_Warnings (No_Dispatching_Calls);

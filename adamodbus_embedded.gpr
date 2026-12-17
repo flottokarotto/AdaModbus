@@ -1,7 +1,8 @@
 --  AdaModbus - Embedded/ZFP Build
 --
 --  Use this GPR file for bare-metal targets (ARM Cortex-M, RISC-V, etc.)
---  Does not include OS-dependent transport backends.
+--  Includes protocol core, energy profiles, and pure Ada_Modbus.Transport
+--  specification (no OS-dependent transport backends).
 --
 --  Example:
 --    gprbuild -P adamodbus_embedded.gpr --target=arm-eabi --RTS=light-cortex-m4
@@ -11,10 +12,28 @@ project Adamodbus_Embedded is
    for Library_Name use "adamodbus";
    for Library_Version use "1.0.0";
 
-   --  Core sources only (no OS-dependent transports)
-   for Source_Dirs use ("src/core", "src/energy");
-   for Object_Dir use "obj/embedded";
-   for Library_Dir use "lib/embedded";
+   --  Core sources + pure Ada_Modbus.Transport abstraction (no OS transports)
+   for Source_Dirs use ("src/core", "src/energy", "src/transport");
+   for Excluded_Source_Files use
+     ("ada_modbus-transport-tcp.ads",
+      "ada_modbus-transport-tcp.adb",
+      "ada_modbus-transport-serial.ads",
+      "ada_modbus-transport-serial.adb",
+      "ada_modbus-transport-lwip.ads",
+      "ada_modbus-transport-lwip.adb");
+
+   type Arch_Type is ("default", "host", "lm3s", "stm32f4", "cortex-m4");
+   Arch : Arch_Type := external ("ADAMODBUS_ARCH", "default");
+
+   case Arch is
+      when "default" =>
+         for Object_Dir use "obj/embedded";
+         for Library_Dir use "lib/embedded";
+      when others =>
+         for Object_Dir use "obj/embedded/" & Arch;
+         for Library_Dir use "lib/embedded/" & Arch;
+   end case;
+   for Create_Missing_Dirs use "True";
 
    --  Static library without auto-init (not supported on ZFP/light runtimes)
    for Library_Kind use "static";
@@ -23,13 +42,19 @@ project Adamodbus_Embedded is
    Build_Mode : Build_Mode_Type := external ("ADAMODBUS_BUILD_MODE", "debug");
 
    package Compiler is
-      Common_Switches := ("-gnat2022", "-gnatwa", "-gnatw.X");
+      Common_Switches :=
+        ("-gnat2022",
+         "-gnatwa",
+         "-gnatw.X",
+         "-ffunction-sections",
+         "-fdata-sections");
 
       case Build_Mode is
          when "debug" =>
             for Default_Switches ("Ada") use Common_Switches & ("-g", "-Og");
          when "release" =>
-            for Default_Switches ("Ada") use Common_Switches & ("-O2", "-gnatn", "-gnatp");
+            for Default_Switches ("Ada") use
+              Common_Switches & ("-O2", "-fno-tree-vrp", "-gnatn", "-gnatp");
       end case;
    end Compiler;
 

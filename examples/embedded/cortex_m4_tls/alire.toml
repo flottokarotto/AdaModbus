@@ -1,0 +1,21 @@
+name = "embedded_tls_example"
+description = "Bare-metal Cortex-M Modbus over TLS 1.3 example using sparktls-embedded (Pure Ada)"
+version = "2.0.0"
+
+authors = ["Florian Fischer"]
+licenses = "MIT"
+
+project-files = ["cortex_m4_tls.gpr"]
+
+[gpr-externals]
+TARGET = ["lm3s6965evb", "stm32f4"]
+TLS_PQ_KEX = ["disabled", "enabled"]
+TLS_CIPHER_AES_GCM = ["enabled", "disabled"]
+TLS_ARCH = ["host", "lm3s", "stm32f4", "cortex-m4"]
+ADAMODBUS_ARCH = ["default", "host", "lm3s", "stm32f4", "cortex-m4"]
+
+[build-switches]
+"*".style_checks = "No"
+
+[[depends-on]]
+gnat_arm_elf = ">=15"

@@ -143,6 +143,7 @@ Diese Packages haben **aktive Runtime-Checks** im Release-Modus:
 | `Ada_Modbus.Transport.TCP` | Socket-API |
 | `Ada_Modbus.Transport.Serial` | OS-API |
 | `Ada_Modbus.Transport.TLS` | Pure-Ada SPARKTLS / SPARKTLSCrypto (`tls/`) |
+| `Ada_Modbus.Transport.TLS_Embedded` | Pure-Ada ZFP/`light` `sparktls-embedded` (`tls_embedded/`) |
 
 ### Generischer Slave (SPARK)
 
@@ -234,13 +235,16 @@ alr build -- -XADAMODBUS_BUILD_MODE=release
 |-------|--------------|
 | `adamodbus` | Kern-Bibliothek (Protokoll-Kern SPARK-verifiziert) |
 | `adamodbus_tls` | Pure-Ada TLS 1.3/1.2 Transport (SPARKTLS + SPARKTLSCrypto) |
+| `adamodbus_tls_embedded` | Pure-Ada ZFP/`light` TLS 1.3 Transport (`sparktls-embedded`, optional `X25519MLKEM768`) |
 
 ### GPR-Projekte
 
 | Projekt | Beschreibung |
 |---------|--------------|
 | `adamodbus.gpr` | Kern-Bibliothek (SPARK-verifizierbar) |
-| `tls/adamodbus_tls.gpr` | TLS-Transport-Extension (vendored SPARKTLS, Pure Ada) |
+| `adamodbus_embedded.gpr` | Bare-Metal Kern-Bibliothek (ZFP/`light`, inkl. `Ada_Modbus.Transport`) |
+| `tls/adamodbus_tls.gpr` | Desktop TLS-Transport-Extension (vendored SPARKTLS, Pure Ada) |
+| `tls_embedded/adamodbus_tls_embedded.gpr` | Embedded TLS 1.3 Extension (`sparktls-embedded`, Zero-Heap, ZFP/`light`) |
 
 ### Lokale TLS-Entwicklung
 
@@ -262,6 +266,25 @@ cd .. && ./tls/bin/test_tls
 - Nutzt `SPARKTLS` (`flottokarotto/SPARKTLS`) und `SPARKTLSCrypto` (`flottokarotto/SPARKTLSCrypto`, Branch `simple`) unter `tls/vendor/`
 - Reine Ada/SPARK-Implementierung ohne OpenSSL-, AWS- oder C-Abhängigkeiten (benötigt GNAT 16+)
 - Unterstützt TLS 1.3 & TLS 1.2, mTLS, X.509-Kettenprüfung (PKCS#8 Private Keys)
+
+### Embedded TLS (`adamodbus_tls_embedded`)
+
+Für Bare-Metal-Mikrocontroller (Cortex-M, `light`/ZFP-Runtime) ohne Heap, Tasking oder C-Code:
+
+```bash
+# Native Tests (Classic X25519 + PQ Hybrid X25519MLKEM768)
+gprbuild -p -P tls_embedded/tests/tls_embedded_tests.gpr \
+  -XTLS_ARCH=host -XADAMODBUS_ARCH=host -XTLS_PQ_KEX=disabled -XTLS_CONTRACTS=enabled
+./tls_embedded/bin/test_tls_embedded
+
+# ARM Cortex-M3/M4 QEMU-Loopback (lm3s6965evb, Classic X25519)
+gprbuild -p -P examples/embedded/cortex_m4_tls/cortex_m4_tls.gpr \
+  -XTARGET=lm3s6965evb -XTLS_ARCH=lm3s -XADAMODBUS_ARCH=lm3s -XTLS_PQ_KEX=disabled
+./examples/embedded/cortex_m4_tls/run_ci_test.sh
+```
+
+- Nutzt `sparktls-embedded` (`flottokarotto/sparktls-embedded`) unter `tls_embedded/vendor/sparktls_embedded/`
+- Transport-agnostische Byte-API (`Feed_Wire`, `Drain_Wire`, `Send_Frame`, `Take_Frame`) mit Ed25519 X.509/mTLS, `Verify_Pinned_PK` und optionalem `X25519MLKEM768` (`-XTLS_PQ_KEX=enabled`)
 
 ### Build-Modi (Tabelle)
 
@@ -707,7 +730,8 @@ Ada_Modbus                         -- Haupt-Package, gemeinsame Typen
 ├── Ada_Modbus.Transport           -- Transport-Abstraktion
 │   ├── Ada_Modbus.Transport.Serial   -- Serielle Schnittstelle
 │   ├── Ada_Modbus.Transport.TCP      -- TCP/IP Sockets
-│   └── Ada_Modbus.Transport.TLS      -- TLS 1.3/1.2 (SPARKTLS, Port 802)
+│   ├── Ada_Modbus.Transport.TLS      -- TLS 1.3/1.2 (SPARKTLS, Port 802)
+│   └── Ada_Modbus.Transport.TLS_Embedded -- TLS 1.3 ZFP/light (sparktls-embedded)
 ├── Ada_Modbus.Energy              -- Energy Management
 │   ├── Ada_Modbus.Energy.SG_Ready    -- Wärmepumpen (SG-Ready)
 │   ├── Ada_Modbus.Energy.Grid_Control -- §14a EnWG Netzsteuerung
@@ -974,8 +998,15 @@ AdaModbus/
 │   ├── src/            -- TLS-Transport (SPARKTLS, Pure Ada)
 │   ├── tests/          -- Ada TLS Client/Server/mTLS Tests
 │   └── vendor/         -- Vendored SPARKTLS + SPARKTLSCrypto (simple)
+├── tls_embedded/       -- Separates Alire-Crate: adamodbus_tls_embedded
+│   ├── alire.toml
+│   ├── adamodbus_tls_embedded.gpr
+│   ├── src/            -- TLS-1.3-Transport (ZFP/light, Pure Ada)
+│   ├── tests/          -- Native Tests (Classic + PQ Hybrid)
+│   └── vendor/         -- Vendored sparktls-embedded
 ├── examples/           -- Desktop-Beispiele (examples.gpr)
 │   └── embedded/       -- Embedded-Beispiele (eigene Alire-Crates)
+│       ├── cortex_m4_tls/
 │       ├── stm32_rtu/
 │       └── nucleo_h753_ksem_test/
 ├── tests/
