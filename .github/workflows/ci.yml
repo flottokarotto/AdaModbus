@@ -41,8 +41,6 @@ jobs:
         run: |
           sudo apt-get install -qq lcov
           GCOV=$(alr exec -- which gcov)
-          lcov --capture --directory obj/tests --output-file coverage.info --gcov-tool "$GCOV"
-          lcov --remove coverage.info '/usr/*' '*/aunit/*' -o coverage.info --ignore-errors unused
           lcov --capture --directory obj/tests --output-file coverage.info --gcov-tool "$GCOV" \
             --ignore-errors inconsistent,inconsistent
           lcov --remove coverage.info '/usr/*' '*/aunit/*' -o coverage.info \
@@ -184,10 +182,6 @@ jobs:
           key: alire-arm-${{ runner.os }}-${{ hashFiles('examples/embedded/**/alire.toml') }}
 
       - name: Install QEMU
-        uses: awalsh128/cache-apt-pkgs-action@latest
-        with:
-          packages: qemu-system-arm
-          version: 1.0
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-system-arm
