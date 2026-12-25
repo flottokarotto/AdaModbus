@@ -25,15 +25,20 @@ import threading
 from typing import Optional
 
 try:
-    from pymodbus.datastore import (
-        ModbusSequentialDataBlock,
-        ModbusDeviceContext,
-        ModbusServerContext,
-    )
     from pymodbus.server import StartTcpServer
     from pymodbus import __version__ as pymodbus_version
+    try:
+        from pymodbus.simulator import DataType, SimData, SimDevice
+        USE_SIM_DEVICE = True
+    except ImportError:
+        from pymodbus.datastore import (
+            ModbusSequentialDataBlock,
+            ModbusDeviceContext,
+            ModbusServerContext,
+        )
+        USE_SIM_DEVICE = False
 except ImportError as e:
-    print(f"Error: pymodbus is not installed.")
+    print("Error: pymodbus is not installed.")
     print("Install it with: pip install pymodbus")
     sys.exit(1)
 
@@ -41,22 +46,23 @@ except ImportError as e:
 # Test data configuration
 # These values are used to verify correct read/write operations
 #
-# NOTE: pymodbus 3.x uses 1-based internal addressing, so we prepend a dummy
-# value to align Modbus address 0 with array index 1.
+# All lists are 0-based (index 0 corresponds to Modbus address 0).
+# For pymodbus >= 3.13 SimData/SimDevice uses 0-based addressing directly;
+# for older pymodbus 3.x fallback, ModbusSequentialDataBlock(1, ...) aligns
+# list index 0 with Modbus address 0.
 
 # Coils (FC 01/05/15) - Address 0-99
 # Pattern: alternating on/off starting at address 0
-COILS_INITIAL = [False] + [i % 2 == 0 for i in range(100)]  # dummy + data
+COILS_INITIAL = [i % 2 == 0 for i in range(100)]
 
 # Discrete Inputs (FC 02) - Address 0-99
 # Pattern: every 3rd bit is set
-DISCRETE_INPUTS = [False] + [i % 3 == 0 for i in range(100)]  # dummy + data
+DISCRETE_INPUTS = [i % 3 == 0 for i in range(100)]
 
 # Holding Registers (FC 03/06/16/22/23) - Address 0-199
 # Pattern: address * 100 (e.g., addr 0 = 0, addr 1 = 100, addr 10 = 1000)
 # Special values at specific addresses for test verification
 HOLDING_REGISTERS_INITIAL = [
-    0x0000,  # dummy for 1-based addressing
     # Address 0-9: Sequential pattern
     0x0000, 0x0064, 0x00C8, 0x012C, 0x0190,  # 0, 100, 200, 300, 400
     0x01F4, 0x0258, 0x02BC, 0x0320, 0x0384,  # 500, 600, 700, 800, 900
@@ -67,12 +73,12 @@ HOLDING_REGISTERS_INITIAL = [
     0x5375, 0x6E53,  # "SunS" identifier at 40000 (mapped to 20-21 here)
     0x0001, 0x0042,  # Model ID 1, Length 66
     0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
-    # Address 30-99: Zero-initialized
-] + [0] * 170  # Pad to 201 registers (1 dummy + 200 data)
+    # Address 30-199: Zero-initialized
+] + [0] * 170  # Total 200 registers (addresses 0-199)
 
 # Input Registers (FC 04) - Address 0-199
 # Pattern: address + 1000 (e.g., addr 0 = 1000, addr 1 = 1001)
-INPUT_REGISTERS = [0] + [i + 1000 for i in range(200)]  # dummy + data
+INPUT_REGISTERS = [i + 1000 for i in range(200)]
 
 
 class ModbusSimulator:
@@ -90,19 +96,25 @@ class ModbusSimulator:
         logging.basicConfig(level=log_level)
         self.log = logging.getLogger(__name__)
 
-    def create_datastore(self) -> ModbusServerContext:
+    def create_datastore(self) -> object:
         """Create and initialize the Modbus data store."""
+        if USE_SIM_DEVICE:
+            return SimDevice(
+                id=self.unit_id,
+                simdata=(
+                    [SimData(0, values=COILS_INITIAL.copy(), datatype=DataType.BITS)],
+                    [SimData(0, values=DISCRETE_INPUTS.copy(), datatype=DataType.BITS)],
+                    [SimData(0, values=HOLDING_REGISTERS_INITIAL.copy(), datatype=DataType.REGISTERS)],
+                    [SimData(0, values=INPUT_REGISTERS.copy(), datatype=DataType.REGISTERS)],
+                ),
+            )
 
-        # Create data blocks for each register type
-        # Note: pymodbus uses 1-based addressing internally, so we add 1 to the size
-        # The first parameter is the starting address (0 for zero-based)
+        # Fallback for older pymodbus 3.x (1-based internal addressing)
+        coils = ModbusSequentialDataBlock(1, COILS_INITIAL.copy())
+        discrete_inputs = ModbusSequentialDataBlock(1, DISCRETE_INPUTS.copy())
+        holding_registers = ModbusSequentialDataBlock(1, HOLDING_REGISTERS_INITIAL.copy())
+        input_registers = ModbusSequentialDataBlock(1, INPUT_REGISTERS.copy())
 
-        coils = ModbusSequentialDataBlock(0, COILS_INITIAL)
-        discrete_inputs = ModbusSequentialDataBlock(0, DISCRETE_INPUTS)
-        holding_registers = ModbusSequentialDataBlock(0, HOLDING_REGISTERS_INITIAL.copy())
-        input_registers = ModbusSequentialDataBlock(0, INPUT_REGISTERS)
-
-        # Create device context (was ModbusSlaveContext in pymodbus 2.x)
         store = ModbusDeviceContext(
             di=discrete_inputs,    # FC 02
             co=coils,              # FC 01/05/15
@@ -110,10 +122,7 @@ class ModbusSimulator:
             ir=input_registers,    # FC 04
         )
 
-        # Create server context with single device (slaves→devices in pymodbus 3.x)
-        context = ModbusServerContext(devices={self.unit_id: store}, single=False)
-
-        return context
+        return ModbusServerContext(devices={self.unit_id: store}, single=False)
 
     def run(self):
         """Start the Modbus TCP server (blocking)."""

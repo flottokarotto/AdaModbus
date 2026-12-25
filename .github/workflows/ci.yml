@@ -43,6 +43,10 @@ jobs:
           GCOV=$(alr exec -- which gcov)
           lcov --capture --directory obj/tests --output-file coverage.info --gcov-tool "$GCOV"
           lcov --remove coverage.info '/usr/*' '*/aunit/*' -o coverage.info --ignore-errors unused
+          lcov --capture --directory obj/tests --output-file coverage.info --gcov-tool "$GCOV" \
+            --ignore-errors inconsistent,inconsistent
+          lcov --remove coverage.info '/usr/*' '*/aunit/*' -o coverage.info \
+            --ignore-errors unused,inconsistent
 
       - name: Upload coverage
         uses: codecov/codecov-action@v5
@@ -184,6 +188,10 @@ jobs:
         with:
           packages: qemu-system-arm
           version: 1.0
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-arm
+          qemu-system-arm --version
 
       - name: Build & test embedded
         run: |

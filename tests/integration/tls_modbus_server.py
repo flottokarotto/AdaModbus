@@ -23,41 +23,56 @@ import sys
 import os
 
 try:
-    from pymodbus.datastore import (
-        ModbusSequentialDataBlock,
-        ModbusDeviceContext,
-        ModbusServerContext,
-    )
     from pymodbus.server import StartTlsServer
     from pymodbus import __version__ as pymodbus_version
+    try:
+        from pymodbus.simulator import DataType, SimData, SimDevice
+        USE_SIM_DEVICE = True
+    except ImportError:
+        from pymodbus.datastore import (
+            ModbusSequentialDataBlock,
+            ModbusDeviceContext,
+            ModbusServerContext,
+        )
+        USE_SIM_DEVICE = False
 except ImportError as e:
-    print(f"Error: pymodbus is not installed or TLS support missing.")
+    print("Error: pymodbus is not installed or TLS support missing.")
     print("Install it with: pip install pymodbus")
     sys.exit(1)
 
 
-# Test data - same as modbus_simulator.py
+# Test data - same as modbus_simulator.py (0-based indexing)
 HOLDING_REGISTERS_INITIAL = [
-    0x0000,  # dummy for 1-based addressing
     # Address 0-9: Sequential pattern
     0x0000, 0x0064, 0x00C8, 0x012C, 0x0190,  # 0, 100, 200, 300, 400
     0x01F4, 0x0258, 0x02BC, 0x0320, 0x0384,  # 500, 600, 700, 800, 900
     # Address 10-19: Test values for verification
     0x1234, 0x5678, 0x9ABC, 0xDEF0, 0xAAAA,
     0x5555, 0xFF00, 0x00FF, 0x8000, 0x7FFF,
-] + [0] * 180  # Pad to 201 registers
+] + [0] * 180  # Total 200 registers (addresses 0-199)
 
-INPUT_REGISTERS = [0] + [i + 1000 for i in range(200)]
-COILS_INITIAL = [False] + [i % 2 == 0 for i in range(100)]
-DISCRETE_INPUTS = [False] + [i % 3 == 0 for i in range(100)]
+INPUT_REGISTERS = [i + 1000 for i in range(200)]
+COILS_INITIAL = [i % 2 == 0 for i in range(100)]
+DISCRETE_INPUTS = [i % 3 == 0 for i in range(100)]
 
 
-def create_datastore(unit_id: int) -> ModbusServerContext:
+def create_datastore(unit_id: int) -> object:
     """Create and initialize the Modbus data store."""
-    coils = ModbusSequentialDataBlock(0, COILS_INITIAL)
-    discrete_inputs = ModbusSequentialDataBlock(0, DISCRETE_INPUTS)
-    holding_registers = ModbusSequentialDataBlock(0, HOLDING_REGISTERS_INITIAL.copy())
-    input_registers = ModbusSequentialDataBlock(0, INPUT_REGISTERS)
+    if USE_SIM_DEVICE:
+        return SimDevice(
+            id=unit_id,
+            simdata=(
+                [SimData(0, values=COILS_INITIAL.copy(), datatype=DataType.BITS)],
+                [SimData(0, values=DISCRETE_INPUTS.copy(), datatype=DataType.BITS)],
+                [SimData(0, values=HOLDING_REGISTERS_INITIAL.copy(), datatype=DataType.REGISTERS)],
+                [SimData(0, values=INPUT_REGISTERS.copy(), datatype=DataType.REGISTERS)],
+            ),
+        )
+
+    coils = ModbusSequentialDataBlock(1, COILS_INITIAL.copy())
+    discrete_inputs = ModbusSequentialDataBlock(1, DISCRETE_INPUTS.copy())
+    holding_registers = ModbusSequentialDataBlock(1, HOLDING_REGISTERS_INITIAL.copy())
+    input_registers = ModbusSequentialDataBlock(1, INPUT_REGISTERS.copy())
 
     store = ModbusDeviceContext(
         di=discrete_inputs,
@@ -66,8 +81,7 @@ def create_datastore(unit_id: int) -> ModbusServerContext:
         ir=input_registers,
     )
 
-    context = ModbusServerContext(devices={unit_id: store}, single=False)
-    return context
+    return ModbusServerContext(devices={unit_id: store}, single=False)
 
 
 def run_tls_server(
