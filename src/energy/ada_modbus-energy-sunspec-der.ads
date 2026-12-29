@@ -23,7 +23,7 @@ is
 
    ---------------------------------------------------------------------------
    --  Model 704: DER AC Controls
-   --  Total registers: 59 (header: 2, data: 57)
+   --  Total registers: 67 (header: 2, data: 65)
    --  Used for power limiting and reactive power control
    ---------------------------------------------------------------------------
 
@@ -192,7 +192,8 @@ is
    procedure Encode_Power_Limit
      (Limit_Pct : Float;
       Enabled   : Boolean;
-      Regs      : out Register_Array)
+      Regs      : out Register_Array;
+      SF        : Scale_Factor := 0)
      with Pre => Regs'Length = 4;
 
 end Ada_Modbus.Energy.SunSpec.DER;

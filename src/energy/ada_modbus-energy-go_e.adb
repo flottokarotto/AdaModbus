@@ -69,13 +69,14 @@ is
       Length : out Natural)
    is
    begin
-      --  Read holding registers 40201-40340
+      --  Read holding registers 40201-40325 (125 max per request;
+      --  Reg_Phase_Switch=332 and Reg_Force_State=337 require a separate read)
       Protocol.Encode_Read_Registers_Request
         (Buffer        => Buffer,
          Length        => Length,
          FC            => FC_Read_Holding_Registers,
          Start_Address => Reg_Allow,
-         Quantity      => 125);  --  Max registers per request
+         Quantity      => 125);
    end Encode_Read_Settings_Request;
 
    --------------------------------
@@ -88,11 +89,12 @@ is
       Length : out Natural)
    is
    begin
-      Protocol.Encode_Write_Single_Register_Request
-        (Buffer  => Buffer,
-         Length  => Length,
-         Address => Reg_Ampere_Volatile,
-         Value   => Register_Value (Ampere));
+      --  go-e requires FC 16 (Write Multiple Registers) even for single registers
+      Protocol.Encode_Write_Multiple_Registers_Request
+        (Buffer        => Buffer,
+         Length        => Length,
+         Start_Address => Reg_Ampere_Volatile,
+         Values        => [Register_Value (Ampere)]);
    end Encode_Set_Ampere_Request;
 
    -------------------------------------
@@ -110,11 +112,11 @@ is
             when Force_Off => 1,
             when Force_On  => 2);
    begin
-      Protocol.Encode_Write_Single_Register_Request
-        (Buffer  => Buffer,
-         Length  => Length,
-         Address => Reg_Force_State,
-         Value   => Value);
+      Protocol.Encode_Write_Multiple_Registers_Request
+        (Buffer        => Buffer,
+         Length        => Length,
+         Start_Address => Reg_Force_State,
+         Values        => [Value]);
    end Encode_Set_Force_State_Request;
 
    -------------------------------
@@ -127,11 +129,11 @@ is
       Length : out Natural)
    is
    begin
-      Protocol.Encode_Write_Single_Register_Request
-        (Buffer  => Buffer,
-         Length  => Length,
-         Address => Reg_Allow,
-         Value   => (if Allow then 1 else 0));
+      Protocol.Encode_Write_Multiple_Registers_Request
+        (Buffer        => Buffer,
+         Length        => Length,
+         Start_Address => Reg_Allow,
+         Values        => [(if Allow then 1 else 0)]);
    end Encode_Set_Allow_Request;
 
    ------------------------------------
@@ -145,15 +147,15 @@ is
    is
       Value : constant Register_Value :=
         (case Mode is
-            when Unlock_Always  => 0,
-            when Lock_While_Car => 1,
-            when Lock_Always    => 2);
+            when Lock_While_Car           => 0,
+            when Auto_Unlock_After_Charge => 1,
+            when Lock_Always              => 2);
    begin
-      Protocol.Encode_Write_Single_Register_Request
-        (Buffer  => Buffer,
-         Length  => Length,
-         Address => Reg_Cable_Lock,
-         Value   => Value);
+      Protocol.Encode_Write_Multiple_Registers_Request
+        (Buffer        => Buffer,
+         Length        => Length,
+         Start_Address => Reg_Cable_Lock,
+         Values        => [Value]);
    end Encode_Set_Cable_Lock_Request;
 
    ------------------------------------
@@ -171,11 +173,11 @@ is
             when Single_Phase => 1,
             when Three_Phase  => 2);
    begin
-      Protocol.Encode_Write_Single_Register_Request
-        (Buffer  => Buffer,
-         Length  => Length,
-         Address => Reg_Phase_Switch,
-         Value   => Value);
+      Protocol.Encode_Write_Multiple_Registers_Request
+        (Buffer        => Buffer,
+         Length        => Length,
+         Start_Address => Reg_Phase_Switch,
+         Values        => [Value]);
    end Encode_Set_Phase_Mode_Request;
 
    -----------------------------------------
@@ -188,11 +190,11 @@ is
       Length     : out Natural)
    is
    begin
-      Protocol.Encode_Write_Single_Register_Request
-        (Buffer  => Buffer,
-         Length  => Length,
-         Address => Reg_LED_Brightness,
-         Value   => Register_Value (Brightness));
+      Protocol.Encode_Write_Multiple_Registers_Request
+        (Buffer        => Buffer,
+         Length        => Length,
+         Start_Address => Reg_LED_Brightness,
+         Values        => [Register_Value (Brightness)]);
    end Encode_Set_LED_Brightness_Request;
 
    ----------------------------------
@@ -217,14 +219,18 @@ is
          Count    => Count,
          Response => Result);
 
-      if Result = Success and then Count >= 1 then
-         case Values (0) is
-            when 1 => State := Idle;
-            when 2 => State := Charging;
-            when 3 => State := Waiting_For_Car;
-            when 4 => State := Charge_Complete;
-            when others => State := Unknown;
-         end case;
+      if Result = Success then
+         if Count >= 1 then
+            case Values (0) is
+               when 1 => State := Idle;
+               when 2 => State := Charging;
+               when 3 => State := Waiting_For_Car;
+               when 4 => State := Charge_Complete;
+               when others => State := Unknown;
+            end case;
+         else
+            Result := Invalid_Response;
+         end if;
       end if;
    end Decode_Car_State_Response;
 
@@ -250,13 +256,17 @@ is
          Count    => Count,
          Response => Result);
 
-      if Result = Success and then Count >= 32 then
-         --  Reg 30121-30122: Power Total (offset 0-1)
-         Power.Total := Decode_Uint32 (Values (0), Values (1));
-         --  Reg 30147-30152: Power L1-L3 (offset 26-31)
-         Power.L1 := Decode_Uint32 (Values (26), Values (27));
-         Power.L2 := Decode_Uint32 (Values (28), Values (29));
-         Power.L3 := Decode_Uint32 (Values (30), Values (31));
+      if Result = Success then
+         if Count >= 32 then
+            --  Reg 30121-30122: Power Total (offset 0-1)
+            Power.Total := Decode_Uint32 (Values (0), Values (1));
+            --  Reg 30147-30152: Power L1-L3 (offset 26-31)
+            Power.L1 := Decode_Uint32 (Values (26), Values (27));
+            Power.L2 := Decode_Uint32 (Values (28), Values (29));
+            Power.L3 := Decode_Uint32 (Values (30), Values (31));
+         else
+            Result := Invalid_Response;
+         end if;
       end if;
    end Decode_Power_Response;
 

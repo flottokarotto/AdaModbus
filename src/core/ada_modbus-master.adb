@@ -7,6 +7,7 @@ with Ada_Modbus.Protocol.ASCII;
 
 package body Ada_Modbus.Master is
 
+   use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_32;
    use type Protocol.TCP.Transaction_Id;
 
@@ -44,6 +45,39 @@ package body Ada_Modbus.Master is
       Bytes_Sent     : Natural;
       Bytes_Received : Natural;
       Result         : Status;
+
+      function Receive_Exact
+        (Buf    : out Byte_Array;
+         Needed : Natural) return Natural
+      is
+         Got     : Natural := 0;
+         Chunk   : Natural;
+         Elapsed : Interfaces.Unsigned_32;
+         Rem_Ms  : Natural;
+      begin
+         Buf := [others => 0];
+         while Got < Needed loop
+            Elapsed := Get_Tick_Ms - Start_Time;
+            if Elapsed >= Interfaces.Unsigned_32 (Actual_Timeout) then
+               exit;
+            end if;
+            Rem_Ms := Actual_Timeout - Natural (Elapsed);
+            declare
+               Part : Byte_Array (0 .. Needed - Got - 1);
+            begin
+               Chunk := Receive (Ctx.Transport, Part, Needed - Got, Rem_Ms);
+               exit when Chunk = 0;
+               if Chunk > Needed - Got then
+                  Chunk := Needed - Got;
+               end if;
+               for I in 0 .. Chunk - 1 loop
+                  Buf (Buf'First + Got + I) := Part (I);
+               end loop;
+               Got := Got + Chunk;
+            end;
+         end loop;
+         return Got;
+      end Receive_Exact;
    begin
       Response := [others => 0];
       Resp_Len := 0;
@@ -160,54 +194,51 @@ package body Ada_Modbus.Master is
                   return Frame_Error;
                end if;
 
-               --  Skip response for broadcast (Unit ID 0 in TCP)
-               if Slave = Broadcast_Address then
-                  return Success;
+               --  Note: Modbus TCP has no broadcast; Unit ID 0 is a valid address.
+               --  Receive MBAP header (7 bytes) using loop for partial TCP reads.
+               declare
+                  Header_Buf : Byte_Array (0 .. 6);
+               begin
+                  Bytes_Received := Receive_Exact (Header_Buf, 7);
+                  if Bytes_Received < 7 then
+                     return Timeout;
+                  end if;
+                  Recv_Buf (0 .. 6) := Header_Buf;
+               end;
+
+               --  Validate MBAP Protocol ID (must be 0x0000) and frame length
+               --  before computing Remaining = Expected_Len - 7.
+               if Recv_Buf (2) /= 0 or else Recv_Buf (3) /= 0 then
+                  return Frame_Error;
                end if;
 
-               --  Receive response
-               --  First receive MBAP header (7 bytes) to get length
-               Bytes_Received := Receive (Ctx.Transport, Recv_Buf, 7, Actual_Timeout);
-
-               if Bytes_Received < 7 then
-                  return Timeout;
-               end if;
-
-               --  Get expected total length and receive remaining
                declare
                   Expected_Len : constant Natural := Protocol.TCP.Get_Expected_Length (Recv_Buf);
-                  Remaining : constant Natural := Expected_Len - 7;
                begin
-                  if Remaining > 0 then
-                     declare
-                        More_Buf : Byte_Array (0 .. Remaining - 1);
-                        More_Received : Natural;
-                        Elapsed : Interfaces.Unsigned_32;
-                        Remaining_Timeout : Natural;
-                     begin
-                        Elapsed := Get_Tick_Ms - Start_Time;
-                        if Elapsed >= Interfaces.Unsigned_32 (Actual_Timeout) then
-                           return Timeout;
-                        end if;
-                        Remaining_Timeout := Actual_Timeout - Natural (Elapsed);
-
-                        More_Received := Receive (Ctx.Transport, More_Buf, Remaining, Remaining_Timeout);
-                        if More_Received /= Remaining then
-                           return Timeout;
-                        end if;
-
-                        --  Append to receive buffer
-                        for I in 0 .. Remaining - 1 loop
-                           Recv_Buf (7 + I) := More_Buf (I);
-                        end loop;
-                        Bytes_Received := Expected_Len;
-                     end;
+                  if Expected_Len < 8 or else Expected_Len > Protocol.TCP.Max_ADU_Size then
+                     return Frame_Error;
                   end if;
+
+                  declare
+                     Remaining : constant Natural := Expected_Len - 7;
+                     More_Buf  : Byte_Array (0 .. Remaining - 1);
+                     More_Recv : Natural;
+                  begin
+                     More_Recv := Receive_Exact (More_Buf, Remaining);
+                     if More_Recv /= Remaining then
+                        return Timeout;
+                     end if;
+
+                     for I in 0 .. Remaining - 1 loop
+                        Recv_Buf (7 + I) := More_Buf (I);
+                     end loop;
+                     Bytes_Received := Expected_Len;
+                  end;
                end;
 
                --  Parse TCP frame
                Protocol.TCP.Parse_Frame
-                 (Recv_Buf, Bytes_Received, Recv_Trans, Recv_Unit, Response, Resp_Len, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: TCP unit ID echoed by gateways may differ
+                 (Recv_Buf, Bytes_Received, Recv_Trans, Recv_Unit, Response, Resp_Len, Result);
 
                if Result /= Success then
                   return Result;
@@ -215,6 +246,11 @@ package body Ada_Modbus.Master is
 
                --  Verify transaction ID matches
                if Recv_Trans /= Ctx.Transaction_Id then
+                  return Invalid_Response;
+               end if;
+
+               --  Accept matching unit ID (note: some TCP gateways echo Unit ID 0 or 255)
+               if Recv_Unit /= Slave and then Recv_Unit /= 0 and then Recv_Unit /= 255 then
                   return Invalid_Response;
                end if;
 
@@ -244,6 +280,14 @@ package body Ada_Modbus.Master is
    begin
       Values := [others => False];
 
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return Invalid_Request;
+      end if;
+
+      if Values'Length < Natural (Quantity) then
+         return Buffer_Too_Small;
+      end if;
+
       --  Build request PDU
       Protocol.Encode_Read_Bits_Request
         (Request, Req_Len, FC_Read_Coils, Start_Address, Quantity);
@@ -256,8 +300,19 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      --  Decode response
-      Protocol.Decode_Read_Bits_Response (Response, Resp_Len, Values, Count, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates length via Result; Count not needed
+      --  Decode response into exact slice for Quantity
+      Protocol.Decode_Read_Bits_Response
+        (Response, Resp_Len,
+         Values (Values'First .. Values'First + Natural (Quantity) - 1),
+         Count, Result);
+
+      if Result = Success then
+         if Function_Code (Response (0)) /= FC_Read_Coils
+           or else Count < Natural (Quantity)
+         then
+            return Invalid_Response;
+         end if;
+      end if;
 
       return Result;
    end Read_Coils;
@@ -283,6 +338,14 @@ package body Ada_Modbus.Master is
    begin
       Values := [others => False];
 
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return Invalid_Request;
+      end if;
+
+      if Values'Length < Natural (Quantity) then
+         return Buffer_Too_Small;
+      end if;
+
       Protocol.Encode_Read_Bits_Request
         (Request, Req_Len, FC_Read_Discrete_Inputs, Start_Address, Quantity);
 
@@ -293,7 +356,18 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      Protocol.Decode_Read_Bits_Response (Response, Resp_Len, Values, Count, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates length via Result; Count not needed
+      Protocol.Decode_Read_Bits_Response
+        (Response, Resp_Len,
+         Values (Values'First .. Values'First + Natural (Quantity) - 1),
+         Count, Result);
+
+      if Result = Success then
+         if Function_Code (Response (0)) /= FC_Read_Discrete_Inputs
+           or else Count < Natural (Quantity)
+         then
+            return Invalid_Response;
+         end if;
+      end if;
 
       return Result;
    end Read_Discrete_Inputs;
@@ -319,6 +393,14 @@ package body Ada_Modbus.Master is
    begin
       Values := [others => 0];
 
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return Invalid_Request;
+      end if;
+
+      if Values'Length < Natural (Quantity) then
+         return Buffer_Too_Small;
+      end if;
+
       Protocol.Encode_Read_Registers_Request
         (Request, Req_Len, FC_Read_Holding_Registers, Start_Address, Quantity);
 
@@ -329,7 +411,18 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      Protocol.Decode_Read_Registers_Response (Response, Resp_Len, Values, Count, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates length via Result; Count not needed
+      Protocol.Decode_Read_Registers_Response
+        (Response, Resp_Len,
+         Values (Values'First .. Values'First + Natural (Quantity) - 1),
+         Count, Result);
+
+      if Result = Success then
+         if Function_Code (Response (0)) /= FC_Read_Holding_Registers
+           or else Count /= Natural (Quantity)
+         then
+            return Invalid_Response;
+         end if;
+      end if;
 
       return Result;
    end Read_Holding_Registers;
@@ -355,6 +448,14 @@ package body Ada_Modbus.Master is
    begin
       Values := [others => 0];
 
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return Invalid_Request;
+      end if;
+
+      if Values'Length < Natural (Quantity) then
+         return Buffer_Too_Small;
+      end if;
+
       Protocol.Encode_Read_Registers_Request
         (Request, Req_Len, FC_Read_Input_Registers, Start_Address, Quantity);
 
@@ -365,7 +466,18 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      Protocol.Decode_Read_Registers_Response (Response, Resp_Len, Values, Count, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates length via Result; Count not needed
+      Protocol.Decode_Read_Registers_Response
+        (Response, Resp_Len,
+         Values (Values'First .. Values'First + Natural (Quantity) - 1),
+         Count, Result);
+
+      if Result = Success then
+         if Function_Code (Response (0)) /= FC_Read_Input_Registers
+           or else Count /= Natural (Quantity)
+         then
+            return Invalid_Response;
+         end if;
+      end if;
 
       return Result;
    end Read_Input_Registers;
@@ -399,11 +511,20 @@ package body Ada_Modbus.Master is
       end if;
 
       --  For broadcast, no response expected
-      if Slave = Broadcast_Address then
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
          return Success;
       end if;
 
-      Protocol.Decode_Write_Single_Response (Response, Resp_Len, Resp_Addr, Resp_Val, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
+      Protocol.Decode_Write_Single_Response (Response, Resp_Len, Resp_Addr, Resp_Val, Result);
+
+      if Result = Success then
+         if Function_Code (Response (0)) /= FC_Write_Single_Coil
+           or else Resp_Addr /= Register_Address (Address)
+           or else Resp_Val /= (if Value then 16#FF00# else 16#0000#)
+         then
+            return Invalid_Response;
+         end if;
+      end if;
 
       return Result;
    end Write_Single_Coil;
@@ -436,11 +557,20 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      if Slave = Broadcast_Address then
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
          return Success;
       end if;
 
-      Protocol.Decode_Write_Single_Response (Response, Resp_Len, Resp_Addr, Resp_Val, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
+      Protocol.Decode_Write_Single_Response (Response, Resp_Len, Resp_Addr, Resp_Val, Result);
+
+      if Result = Success then
+         if Function_Code (Response (0)) /= FC_Write_Single_Register
+           or else Resp_Addr /= Address
+           or else Resp_Val /= Value
+         then
+            return Invalid_Response;
+         end if;
+      end if;
 
       return Result;
    end Write_Single_Register;
@@ -464,6 +594,10 @@ package body Ada_Modbus.Master is
       Resp_Qty : Natural;
       Result   : Status;
    begin
+      if Values'Length not in 1 .. 1968 then
+         return Invalid_Request;
+      end if;
+
       Protocol.Encode_Write_Multiple_Coils_Request (Request, Req_Len, Start_Address, Values);
 
       Result := Execute_Transaction
@@ -473,11 +607,20 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      if Slave = Broadcast_Address then
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
          return Success;
       end if;
 
-      Protocol.Decode_Write_Multiple_Response (Response, Resp_Len, Resp_Addr, Resp_Qty, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
+      Protocol.Decode_Write_Multiple_Response (Response, Resp_Len, Resp_Addr, Resp_Qty, Result);
+
+      if Result = Success then
+         if Function_Code (Response (0)) /= FC_Write_Multiple_Coils
+           or else Resp_Addr /= Register_Address (Start_Address)
+           or else Resp_Qty /= Values'Length
+         then
+            return Invalid_Response;
+         end if;
+      end if;
 
       return Result;
    end Write_Multiple_Coils;
@@ -501,6 +644,10 @@ package body Ada_Modbus.Master is
       Resp_Qty : Natural;
       Result   : Status;
    begin
+      if Values'Length not in 1 .. 123 then
+         return Invalid_Request;
+      end if;
+
       Protocol.Encode_Write_Multiple_Registers_Request (Request, Req_Len, Start_Address, Values);
 
       Result := Execute_Transaction
@@ -510,11 +657,20 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      if Slave = Broadcast_Address then
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
          return Success;
       end if;
 
-      Protocol.Decode_Write_Multiple_Response (Response, Resp_Len, Resp_Addr, Resp_Qty, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
+      Protocol.Decode_Write_Multiple_Response (Response, Resp_Len, Resp_Addr, Resp_Qty, Result);
+
+      if Result = Success then
+         if Function_Code (Response (0)) /= FC_Write_Multiple_Registers
+           or else Resp_Addr /= Start_Address
+           or else Resp_Qty /= Values'Length
+         then
+            return Invalid_Response;
+         end if;
+      end if;
 
       return Result;
    end Write_Multiple_Registers;
@@ -537,6 +693,10 @@ package body Ada_Modbus.Master is
    begin
       Exception_Status := 0;
 
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return Invalid_Request;
+      end if;
+
       Protocol.Encode_Read_Exception_Status_Request (Request, Req_Len);
 
       Result := Execute_Transaction
@@ -548,6 +708,10 @@ package body Ada_Modbus.Master is
 
       Protocol.Decode_Read_Exception_Status_Response
         (Response, Resp_Len, Exception_Status, Result);
+
+      if Result = Success and then Function_Code (Response (0)) /= FC_Read_Exception_Status then
+         return Invalid_Response;
+      end if;
 
       return Result;
    end Read_Exception_Status;
@@ -573,6 +737,10 @@ package body Ada_Modbus.Master is
    begin
       Data_Out := 0;
 
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return Invalid_Request;
+      end if;
+
       Protocol.Encode_Diagnostics_Request (Request, Req_Len, Sub_Function, Data_In);
 
       Result := Execute_Transaction
@@ -582,7 +750,15 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      Protocol.Decode_Diagnostics_Response (Response, Resp_Len, Resp_Sub, Data_Out, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
+      Protocol.Decode_Diagnostics_Response (Response, Resp_Len, Resp_Sub, Data_Out, Result);
+
+      if Result = Success then
+         if Function_Code (Response (0)) /= FC_Diagnostics
+           or else Resp_Sub /= Sub_Function
+         then
+            return Invalid_Response;
+         end if;
+      end if;
 
       return Result;
    end Diagnostics;
@@ -611,6 +787,10 @@ package body Ada_Modbus.Master is
       Add_Data := [others => 0];
       Add_Data_Len := 0;
 
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return Invalid_Request;
+      end if;
+
       Protocol.Encode_Report_Server_Id_Request (Request, Req_Len);
 
       Result := Execute_Transaction
@@ -620,8 +800,28 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      Protocol.Decode_Report_Server_Id_Response
-        (Response, Resp_Len, Server_Id, Run_Indicator, Add_Data, Add_Data_Len, Result);
+      declare
+         Slice_Len : constant Natural :=
+           Natural'Min (Add_Data'Length, Protocol.Max_PDU_Size);
+      begin
+         if Slice_Len = 0 then
+            declare
+               Empty : Byte_Array (0 .. -1) := [];
+            begin
+               Protocol.Decode_Report_Server_Id_Response
+                 (Response, Resp_Len, Server_Id, Run_Indicator, Empty, Add_Data_Len, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: caller supplied zero-length Add_Data buffer
+            end;
+         else
+            Protocol.Decode_Report_Server_Id_Response
+              (Response, Resp_Len, Server_Id, Run_Indicator,
+               Add_Data (Add_Data'First .. Add_Data'First + Slice_Len - 1),
+               Add_Data_Len, Result);
+         end if;
+      end;
+
+      if Result = Success and then Function_Code (Response (0)) /= FC_Report_Server_Id then
+         return Invalid_Response;
+      end if;
 
       return Result;
    end Report_Server_Id;
@@ -657,12 +857,22 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      if Slave = Broadcast_Address then
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
          return Success;
       end if;
 
       Protocol.Decode_Mask_Write_Register_Response
-        (Response, Resp_Len, Resp_Addr, Resp_And, Resp_Or, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
+        (Response, Resp_Len, Resp_Addr, Resp_And, Resp_Or, Result);
+
+      if Result = Success then
+         if Function_Code (Response (0)) /= FC_Mask_Write_Register
+           or else Resp_Addr /= Address
+           or else Resp_And /= And_Mask
+           or else Resp_Or /= Or_Mask
+         then
+            return Invalid_Response;
+         end if;
+      end if;
 
       return Result;
    end Mask_Write_Register;
@@ -690,6 +900,18 @@ package body Ada_Modbus.Master is
    begin
       Read_Values := [others => 0];
 
+      if Ctx.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return Invalid_Request;
+      end if;
+
+      if Write_Values'Length not in 1 .. 121 then
+         return Invalid_Request;
+      end if;
+
+      if Read_Values'Length < Natural (Read_Quantity) then
+         return Buffer_Too_Small;
+      end if;
+
       Protocol.Encode_Read_Write_Registers_Request
         (Request, Req_Len, Read_Start, Read_Quantity, Write_Start, Write_Values);
 
@@ -701,7 +923,17 @@ package body Ada_Modbus.Master is
       end if;
 
       Protocol.Decode_Read_Write_Registers_Response
-        (Response, Resp_Len, Read_Values, Count, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates length via Result; Count not needed
+        (Response, Resp_Len,
+         Read_Values (Read_Values'First .. Read_Values'First + Natural (Read_Quantity) - 1),
+         Count, Result);
+
+      if Result = Success then
+         if Function_Code (Response (0)) /= FC_Read_Write_Multiple_Registers
+           or else Count /= Natural (Read_Quantity)
+         then
+            return Invalid_Response;
+         end if;
+      end if;
 
       return Result;
    end Read_Write_Multiple_Registers;

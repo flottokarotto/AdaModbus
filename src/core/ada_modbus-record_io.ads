@@ -28,8 +28,10 @@ package Ada_Modbus.Record_IO
 is
 
    pragma Compile_Time_Error
-     (Register_Map'Size mod 16 /= 0,
-      "Register_Map size must be a multiple of 16 bits");
+     (Register_Map'Size = 0
+        or else Register_Map'Size mod 16 /= 0
+        or else Register_Map'Size > 125 * 16,
+      "Register_Map size must be 16 .. 2000 bits and a multiple of 16 bits");
 
    Register_Size : constant Register_Count :=
      Register_Count (Register_Map'Size / 16);
@@ -51,14 +53,16 @@ is
       Pairs : Word_Pair_Indices;
       Order : Utilities.Word_Order :=
         Utilities.Big_Endian) return Register_Map
-     with Pre => (for all I of Pairs => I + 1 <= Natural (Register_Size) - 1);
+     with Pre => Natural (Register_Size) >= 2
+                 and then (for all I of Pairs => I <= Natural (Register_Size) - 2);
 
    function To_Registers
      (Map   : Register_Map;
       Pairs : Word_Pair_Indices;
       Order : Utilities.Word_Order :=
         Utilities.Big_Endian) return Map_Registers
-     with Pre => (for all I of Pairs => I + 1 <= Natural (Register_Size) - 1);
+     with Pre => Natural (Register_Size) >= 2
+                 and then (for all I of Pairs => I <= Natural (Register_Size) - 2);
 
    --  Field-size based conversion: describe your record layout as a
    --  sequence of 16-bit and 32-bit fields. Record_IO computes the

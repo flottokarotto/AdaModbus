@@ -39,9 +39,24 @@ is
       Base    : constant Natural := Regs'First;
       Ph_Val  : constant Natural := Natural (Regs (Base + Reg_ConnPh - 2));
    begin
-      Data.Max_Power_W   := Apply_Scale (Regs (Base + Reg_WMax - 2), SF.W_SF);
-      Data.Ref_Voltage_V := Apply_Scale (Regs (Base + Reg_VRef - 2), SF.V_SF);
-      Data.Ref_Offset_V  := Apply_Scale_Signed (Regs (Base + Reg_VRefOfs - 2), SF.VOfs_SF);
+      if Is_Implemented (Regs (Base + Reg_WMax - 2)) then
+         Data.Max_Power_W := Apply_Scale (Regs (Base + Reg_WMax - 2), SF.W_SF);
+      else
+         Data.Max_Power_W := 0.0;
+      end if;
+
+      if Is_Implemented (Regs (Base + Reg_VRef - 2)) then
+         Data.Ref_Voltage_V := Apply_Scale (Regs (Base + Reg_VRef - 2), SF.V_SF);
+      else
+         Data.Ref_Voltage_V := 0.0;
+      end if;
+
+      if Is_Implemented_Int16 (Regs (Base + Reg_VRefOfs - 2)) then
+         Data.Ref_Offset_V :=
+           Apply_Scale_Signed (Regs (Base + Reg_VRefOfs - 2), SF.VOfs_SF);
+      else
+         Data.Ref_Offset_V := 0.0;
+      end if;
 
       if Is_Implemented (Regs (Base + Reg_VMax - 2)) then
          Data.Max_Voltage_V := Apply_Scale (Regs (Base + Reg_VMax - 2), SF.VLim_SF);
@@ -74,14 +89,18 @@ is
       end if;
 
       --  Connected phases
-      Data.Conn_Phase := (case Ph_Val is
-                             when 1 => Phase_A,
-                             when 2 => Phase_B,
-                             when 3 => Phase_C,
-                             when 4 => Phase_AB,
-                             when 5 => Phase_BC,
-                             when 6 => Phase_CA,
-                             when others => Phase_ABC);  --  7 (Phase_ABC) and unknown default to 3-phase
+      if Is_Implemented (Regs (Base + Reg_ConnPh - 2)) then
+         Data.Conn_Phase := (case Ph_Val is
+                                when 1 => Phase_A,
+                                when 2 => Phase_B,
+                                when 3 => Phase_C,
+                                when 4 => Phase_AB,
+                                when 5 => Phase_BC,
+                                when 6 => Phase_CA,
+                                when others => Phase_ABC);  --  7 (Phase_ABC) and unknown default to 3-phase
+      else
+         Data.Conn_Phase := Phase_ABC;
+      end if;
    end Decode_Settings;
 
 end Ada_Modbus.Energy.SunSpec.Settings;

@@ -9,6 +9,7 @@
 with Ada.Finalization;
 with Ada.Strings.Unbounded;
 private with GNAT.Sockets;
+private with SPARKNaCl;
 private with SPARKTLS;
 
 package Ada_Modbus.Transport.TLS is
@@ -27,7 +28,7 @@ package Ada_Modbus.Transport.TLS is
    Default_TLS_Port : constant := 802;  --  Modbus/TCP Security port
 
    --  Connection state
-   type Connection_State is (Disconnected, Connected, Error);
+   type Connection_State is (Disconnected, Connected, Listening, Error);
 
    function State (Connection : TLS_Connection) return Connection_State;
 
@@ -62,7 +63,7 @@ package Ada_Modbus.Transport.TLS is
 
    procedure Accept_Connection
      (Server     : TLS_Connection;
-      Client     : out TLS_Connection;
+      Client     : in out TLS_Connection;
       Timeout_Ms : Natural := 0;
       Result     : out Status);
    --  Accept incoming TLS connection (0 = wait forever)
@@ -97,6 +98,7 @@ private
    type Trust_Store_Ptr is access all SPARKTLS.Trust_Store;
 
    Plain_Buf_Capacity : constant := 32768;
+   Wire_Buf_Capacity  : constant := 4096;
 
    type TLS_Connection is limited new Ada.Finalization.Limited_Controlled with record
       Sock          : GNAT.Sockets.Socket_Type := GNAT.Sockets.No_Socket;
@@ -112,6 +114,9 @@ private
       Plain_Buf     : Byte_Array (1 .. Plain_Buf_Capacity) := [others => 0];
       Plain_Pos     : Natural := 1;
       Plain_Len     : Natural := 0;
+      Wire_Buf      : SPARKNaCl.Byte_Seq (0 .. 4095) := [others => 0];
+      Wire_Pos      : SPARKNaCl.N32 := 0;
+      Wire_Len      : SPARKNaCl.N32 := 0;
    end record;
 
    overriding procedure Finalize (Connection : in out TLS_Connection);

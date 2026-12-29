@@ -59,7 +59,8 @@ typedef enum {
     MODBUS_EXCEPTION_ACKNOWLEDGE       = 13,  /**< Exception 05: Acknowledge */
     MODBUS_EXCEPTION_SLAVE_BUSY        = 14,  /**< Exception 06: Slave device busy */
     MODBUS_EXCEPTION_GATEWAY_PATH      = 15,  /**< Exception 10: Gateway path unavailable */
-    MODBUS_EXCEPTION_GATEWAY_TARGET    = 16   /**< Exception 11: Gateway target failed */
+    MODBUS_EXCEPTION_GATEWAY_TARGET    = 16,  /**< Exception 11: Gateway target failed */
+    _MODBUS_STATUS_FORCE_INT           = 0x7FFFFFFF
 } modbus_status_t;
 
 /*============================================================================
@@ -70,7 +71,8 @@ typedef enum {
 typedef enum {
     MODBUS_MODE_RTU   = 0,  /**< RTU mode (binary over serial) */
     MODBUS_MODE_ASCII = 1,  /**< ASCII mode (text over serial) */
-    MODBUS_MODE_TCP   = 2   /**< TCP mode (over Ethernet) */
+    MODBUS_MODE_TCP   = 2,  /**< TCP mode (over Ethernet) */
+    _MODBUS_MODE_FORCE_INT = 0x7FFFFFFF
 } modbus_protocol_mode_t;
 
 /*============================================================================
@@ -82,7 +84,8 @@ typedef enum {
     MODBUS_STATE_DISCONNECTED = 0,  /**< Not connected */
     MODBUS_STATE_CONNECTED    = 1,  /**< Connected to server/client */
     MODBUS_STATE_LISTENING    = 2,  /**< Listening for connections */
-    MODBUS_STATE_ERROR        = 3   /**< Error state */
+    MODBUS_STATE_ERROR        = 3,  /**< Error state */
+    _MODBUS_STATE_FORCE_INT   = 0x7FFFFFFF
 } modbus_connection_state_t;
 
 /*============================================================================
@@ -90,13 +93,13 @@ typedef enum {
  *============================================================================*/
 
 /** @brief Opaque handle for TCP connections */
-typedef void* modbus_tcp_handle_t;
+typedef struct modbus_tcp_s* modbus_tcp_handle_t;
 
 /** @brief Opaque handle for master (client) context */
-typedef void* modbus_master_handle_t;
+typedef struct modbus_master_s* modbus_master_handle_t;
 
 /** @brief Opaque handle for slave (server) context */
-typedef void* modbus_slave_handle_t;
+typedef struct modbus_slave_s* modbus_slave_handle_t;
 
 /*============================================================================
  * TCP Connection API
@@ -166,7 +169,8 @@ modbus_connection_state_t modbus_tcp_state(modbus_tcp_handle_t handle);
 /**
  * @brief Get last error message
  * @param handle TCP handle
- * @return Error message string (must be freed by caller)
+ * @return Error message string owned by handle (or static if NULL). Do NOT free.
+ *         Valid until the next error/call on handle or modbus_tcp_destroy().
  */
 const char* modbus_tcp_last_error(modbus_tcp_handle_t handle);
 
@@ -524,13 +528,13 @@ int modbus_slave_process(modbus_slave_handle_t handle,
 /**
  * @brief Convert status code to human-readable string
  * @param status Status code
- * @return Status string (must be freed by caller)
+ * @return Static status string (do NOT free)
  */
 const char* modbus_status_string(modbus_status_t status);
 
 /**
  * @brief Get library version string
- * @return Version string (e.g., "3.0.0")
+ * @return Static version string (e.g., "3.0.0", do NOT free)
  */
 const char* modbus_version(void);
 
@@ -542,9 +546,12 @@ const char* modbus_version(void);
  * @brief Get a single coil value from bit-packed array
  * @param values Bit-packed array
  * @param index  Coil index (0-based)
- * @return 1 if ON, 0 if OFF
+ * @return 1 if ON, 0 if OFF (or if values is NULL or index < 0)
  */
 static inline int modbus_get_coil(const uint8_t* values, int index) {
+    if (values == NULL || index < 0) {
+        return 0;
+    }
     return (values[index / 8] >> (index % 8)) & 1;
 }
 
@@ -555,19 +562,26 @@ static inline int modbus_get_coil(const uint8_t* values, int index) {
  * @param value  0 = OFF, non-zero = ON
  */
 static inline void modbus_set_coil(uint8_t* values, int index, int value) {
+    if (values == NULL || index < 0) {
+        return;
+    }
+    unsigned int mask = 1U << (index % 8);
     if (value) {
-        values[index / 8] |= (1 << (index % 8));
+        values[index / 8] |= (uint8_t)mask;
     } else {
-        values[index / 8] &= ~(1 << (index % 8));
+        values[index / 8] &= (uint8_t)(~mask);
     }
 }
 
 /**
  * @brief Calculate required byte count for coils
  * @param quantity Number of coils
- * @return Number of bytes needed
+ * @return Number of bytes needed (0 if quantity <= 0)
  */
 static inline int modbus_coil_bytes(int quantity) {
+    if (quantity <= 0) {
+        return 0;
+    }
     return (quantity + 7) / 8;
 }
 

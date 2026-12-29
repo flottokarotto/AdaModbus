@@ -54,7 +54,7 @@ project Adamodbus_Embedded is
             for Default_Switches ("Ada") use Common_Switches & ("-g", "-Og");
          when "release" =>
             for Default_Switches ("Ada") use
-              Common_Switches & ("-O2", "-fno-tree-vrp", "-gnatn", "-gnatp");
+              Common_Switches & ("-O2", "-fno-tree-vrp", "-gnatn");
       end case;
    end Compiler;
 

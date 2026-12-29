@@ -295,31 +295,23 @@ procedure Kostal_Dashboard is
          Op_State := Natural (State_Regs (0));
       end if;
 
-      --  Battery
+      --  Battery (SunSpec Model 124)
       if Has_Storage then
          declare
-            Status_Regs : Register_Array (0 .. 5);
+            Stor_Regs : Register_Array (0 .. Storage.Model_124_Data_Length - 1);
+            Stor_Data : Storage.Storage_Data;
          begin
-            if Read_Regs (Unit, Storage_Addr + Storage.Reg_SOC, 6, Status_Regs) then
-               declare
-                  SOC_SF : constant Scale_Factor := To_Scale_Factor (Status_Regs (1));
-                  St_Val : constant Natural := Natural (Status_Regs (5));
-               begin
-                  Bat_SOC := Apply_Scale (Status_Regs (0), SOC_SF);
-                  Bat_Status := (case St_Val is
-                                    when 1 => Storage.Off,
-                                    when 2 => Storage.Empty,
-                                    when 3 => Storage.Discharging,
-                                    when 4 => Storage.Charging,
-                                    when 5 => Storage.Full,
-                                    when 6 => Storage.Holding,
-                                    when 7 => Storage.Testing,
-                                    when others => Storage.Off);
-               end;
+            if Read_Regs
+              (Unit, Storage_Addr + Storage.Reg_WChaMax,
+               Storage.Model_124_Data_Length, Stor_Regs)
+            then
+               Storage.Decode_Storage_Registers (Stor_Regs, Stor_Data);
+               Bat_SOC    := Stor_Data.SOC_Percent;
+               Bat_Status := Stor_Data.Status;
             end if;
          end;
-         --  Battery power from InOut register if available
-         Bat_Power := AC_Power - DC_Power;  --  Approximate
+         --  Battery power approximation from AC/DC delta
+         Bat_Power := AC_Power - DC_Power;
       end if;
 
       --  MPPT strings

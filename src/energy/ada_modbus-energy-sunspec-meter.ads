@@ -27,9 +27,9 @@ is
    Reg_PhVphB       : constant := 9;   --  Phase B Voltage L-N
    Reg_PhVphC       : constant := 10;  --  Phase C Voltage L-N
    Reg_PPV          : constant := 11;  --  Voltage L-L average
-   Reg_PPVphAB      : constant := 12;  --  Voltage L-L AB
-   Reg_PPVphBC      : constant := 13;  --  Voltage L-L BC
-   Reg_PPVphCA      : constant := 14;  --  Voltage L-L CA
+   Reg_PhVphAB      : constant := 12;  --  Voltage L-L AB
+   Reg_PhVphBC      : constant := 13;  --  Voltage L-L BC
+   Reg_PhVphCA      : constant := 14;  --  Voltage L-L CA
    Reg_V_SF         : constant := 15;  --  Voltage Scale Factor
 
    Reg_Hz           : constant := 16;  --  Frequency

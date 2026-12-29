@@ -157,7 +157,7 @@ is
 
    function Valid_U16 (V : Register_Value) return Boolean is
    begin
-      return V /= 16#FFFF# and then V /= 16#7FFF#;
+      return V /= 16#FFFF#;
    end Valid_U16;
 
    ---------------
@@ -166,7 +166,7 @@ is
 
    function Valid_S16 (V : Register_Value) return Boolean is
    begin
-      return V /= 16#8000# and then V /= 16#FFFF#;
+      return V /= 16#8000#;
    end Valid_S16;
 
 end Ada_Modbus.Scaling;

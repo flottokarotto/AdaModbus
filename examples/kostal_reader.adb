@@ -374,58 +374,26 @@ procedure Kostal_Reader is
      (Slave       : Unit_Id;
       Model_Start : Register_Address)
    is
-      Cap_Regs    : Register_Array (0 .. 7);
-      Status_Regs : Register_Array (0 .. 5);
-      Max_Charge, Max_Discharge, Stored, Capacity : Float;
-      SOC, SOH : Float;
-      St : Storage_Status;
+      Regs : Register_Array (0 .. Storage.Model_124_Data_Length - 1);
+      Data : Storage_Data;
    begin
       New_Line;
       Put_Line ("--- Battery Storage (Model 124) ---");
 
-      --  Read capacity registers (2-9)
-      if Read_Registers (Slave, Model_Start + Storage.Reg_Max_Charge_Rate, 8, Cap_Regs) then
-         declare
-            ChgRate_SF : constant Scale_Factor := To_Scale_Factor (Cap_Regs (1));
-            DisRate_SF : constant Scale_Factor := To_Scale_Factor (Cap_Regs (3));
-            Stored_SF  : constant Scale_Factor := To_Scale_Factor (Cap_Regs (5));
-            Cap_SF     : constant Scale_Factor := To_Scale_Factor (Cap_Regs (7));
-         begin
-            Max_Charge    := Apply_Scale (Cap_Regs (0), ChgRate_SF);
-            Max_Discharge := Apply_Scale (Cap_Regs (2), DisRate_SF);
-            Stored        := Apply_Scale (Cap_Regs (4), Stored_SF);
-            Capacity      := Apply_Scale (Cap_Regs (6), Cap_SF);
+      if Read_Registers
+        (Slave, Model_Start + Storage.Reg_WChaMax,
+         Storage.Model_124_Data_Length, Regs)
+      then
+         Storage.Decode_Storage_Registers (Regs, Data);
 
-            Put_Line ("  Capacity:       " & Fmt (Capacity / 1000.0, 1) & " kWh");
-            Put_Line ("  Stored:         " & Fmt (Stored / 1000.0, 1) & " kWh");
-            Put_Line ("  Max Charge:     " & Fmt (Max_Charge, 0) & " W");
-            Put_Line ("  Max Discharge:  " & Fmt (Max_Discharge, 0) & " W");
-         end;
-      end if;
-
-      --  Read status registers (10-15)
-      if Read_Registers (Slave, Model_Start + Storage.Reg_SOC, 6, Status_Regs) then
-         declare
-            SOC_SF : constant Scale_Factor := To_Scale_Factor (Status_Regs (1));
-            SOH_SF : constant Scale_Factor := To_Scale_Factor (Status_Regs (3));
-            St_Val : constant Natural := Natural (Status_Regs (5));
-         begin
-            SOC := Apply_Scale (Status_Regs (0), SOC_SF);
-            SOH := Apply_Scale (Status_Regs (2), SOH_SF);
-            St := (case St_Val is
-                      when 1 => Off,
-                      when 2 => Empty,
-                      when 3 => Discharging,
-                      when 4 => Charging,
-                      when 5 => Full,
-                      when 6 => Holding,
-                      when 7 => Testing,
-                      when others => Off);
-
-            Put_Line ("  SOC:            " & Fmt (SOC, 1) & " %");
-            Put_Line ("  SOH:            " & Fmt (SOH, 1) & " %");
-            Put_Line ("  Status:         " & St'Image);
-         end;
+         Put_Line ("  Max Charge:     " & Fmt (Data.Max_Charge_W, 0) & " W");
+         Put_Line ("  Min Reserve:    " & Fmt (Data.Min_Reserve_Pct, 1) & " %");
+         Put_Line ("  SOC:            " & Fmt (Data.SOC_Percent, 1) & " %");
+         Put_Line ("  Available:      " & Fmt (Data.Available_Ah, 1) & " Ah");
+         Put_Line ("  Battery V:      " & Fmt (Data.Battery_Voltage_V, 1) & " V");
+         Put_Line ("  Charge Rate:    " & Fmt (Data.Charge_Rate_Pct, 1) & " %");
+         Put_Line ("  Discharge Rate: " & Fmt (Data.Discharge_Rate_Pct, 1) & " %");
+         Put_Line ("  Status:         " & Data.Status'Image);
       end if;
    end Read_Storage_Model;
 

@@ -471,16 +471,16 @@ package body Test_SunSpec is
       Assert (Is_Implemented (0), "0 should be implemented");
       Assert (Is_Implemented (1234), "1234 should be implemented");
       Assert (Is_Implemented (32766), "32766 should be implemented");
+      Assert (Is_Implemented (16#7FFF#), "0x7FFF (32767) should be implemented for uint16");
 
       --  Not implemented markers for uint16
       Assert (not Is_Implemented (16#FFFF#), "0xFFFF should not be implemented");
-      Assert (not Is_Implemented (16#7FFF#), "0x7FFF should not be implemented (some devices use this)");
 
-      --  Int16 checks
+      --  Int16 checks (only 0x8000 is not implemented; 0xFFFF is -1)
       Assert (Is_Implemented_Int16 (0), "0 should be implemented (int16)");
       Assert (Is_Implemented_Int16 (1234), "1234 should be implemented (int16)");
+      Assert (Is_Implemented_Int16 (16#FFFF#), "0xFFFF (-1) should be implemented (int16)");
       Assert (not Is_Implemented_Int16 (16#8000#), "0x8000 should not be implemented (int16)");
-      Assert (not Is_Implemented_Int16 (16#FFFF#), "0xFFFF should not be implemented (int16)");
    end Test_Is_Implemented;
 
    ---------------------------------------------------------------------------
@@ -558,64 +558,85 @@ package body Test_SunSpec is
    procedure Test_Storage_Status_Decode (T : in Out Test_Case'Class) is
       pragma Unreferenced (T);
       Buffer : Protocol.PDU_Buffer := [others => 0];
-      SOC, SOH : Float;
-      Stat : Storage.Storage_Status;
+      Data   : Storage_Data;
       Result : Ada_Modbus.Status;
+      Short  : Protocol.PDU_Buffer := [others => 0];
    begin
-      --  Build response: FC=03, ByteCount=12, 6 registers
+      --  Build Model 124 response: FC=03, ByteCount=48 (24 data registers)
       Buffer (0) := 16#03#;
-      Buffer (1) := 12;
-      --  SOC = 7500 (75.00% with SF=-2) at offset 2
-      Buffer (2) := 16#1D#; Buffer (3) := 16#4C#;  -- 7500
-      --  SOC_SF = -2 at offset 4
-      Buffer (4) := 16#FF#; Buffer (5) := 16#FE#;  -- -2
-      --  SOH = 9800 (98.00% with SF=-2) at offset 6
-      Buffer (6) := 16#26#; Buffer (7) := 16#48#;  -- 9800
-      --  SOH_SF = -2 at offset 8
-      Buffer (8) := 16#FF#; Buffer (9) := 16#FE#;  -- -2
-      --  Status = 4 (Charging) at offset 10
-      Buffer (10) := 16#00#; Buffer (11) := 16#04#;
-      --  Charge status at offset 12
-      Buffer (12) := 16#00#; Buffer (13) := 16#00#;
+      Buffer (1) := 48;
 
-      Decode_Status_Response (Buffer, 14, SOC, SOH, Stat, Result);
+      --  Helper byte offset for Model 124 register Reg: 2 + 2 * (Reg - 2)
+      --  WChaMax (offset 2) = 5000W, SF (offset 18) = 0
+      Buffer (2)  := 16#13#; Buffer (3)  := 16#88#;  --  5000
+      --  MinRsvPct (offset 7) = 100 (10.0%), SF (offset 21) = -1
+      Buffer (12) := 16#00#; Buffer (13) := 16#64#;  --  100
+      --  ChaState / SOC (offset 8) = 7500 (75.00%), SF (offset 22) = -2
+      Buffer (14) := 16#1D#; Buffer (15) := 16#4C#;  --  7500
+      --  StorAval (offset 9) = 200 Ah, SF (offset 23) = 0
+      Buffer (16) := 16#00#; Buffer (17) := 16#C8#;  --  200
+      --  InBatV (offset 10) = 512 (51.2V), SF (offset 24) = -1
+      Buffer (18) := 16#02#; Buffer (19) := 16#00#;  --  512
+      --  ChaSt (offset 11) = 4 (Charging)
+      Buffer (20) := 16#00#; Buffer (21) := 16#04#;  --  4
+      --  OutWRte (offset 12) = 50 (5.0%), InWRte (offset 13) = 100 (10.0%), SF (25) = -1
+      Buffer (22) := 16#00#; Buffer (23) := 16#32#;  --  50
+      Buffer (24) := 16#00#; Buffer (25) := 16#64#;  --  100
+      --  Scale factors
+      Buffer (34) := 16#00#; Buffer (35) := 16#00#;  --  WChaMax_SF = 0
+      Buffer (40) := 16#FF#; Buffer (41) := 16#FF#;  --  MinRsvPct_SF = -1
+      Buffer (42) := 16#FF#; Buffer (43) := 16#FE#;  --  ChaState_SF = -2
+      Buffer (44) := 16#00#; Buffer (45) := 16#00#;  --  StorAval_SF = 0
+      Buffer (46) := 16#FF#; Buffer (47) := 16#FF#;  --  InBatV_SF = -1
+      Buffer (48) := 16#FF#; Buffer (49) := 16#FF#;  --  InOutWRte_SF = -1
 
-      Assert (Result = Success, "Decode should succeed");
-      Assert (abs (SOC - 75.0) < 0.01, "SOC should be ~75%");
-      Assert (abs (SOH - 98.0) < 0.01, "SOH should be ~98%");
-      Assert (Stat = Charging, "Status should be Charging");
+      Decode_Storage_Response (Buffer, 50, Data, Result);
+
+      Assert (Result = Success, "Decode Model 124 should succeed");
+      Assert (abs (Data.Max_Charge_W - 5000.0) < 0.1, "WChaMax should be 5000W");
+      Assert (abs (Data.Min_Reserve_Pct - 10.0) < 0.1, "MinRsvPct should be 10%");
+      Assert (abs (Data.SOC_Percent - 75.0) < 0.01, "SOC should be 75%");
+      Assert (abs (Data.Available_Ah - 200.0) < 0.1, "StorAval should be 200Ah");
+      Assert (abs (Data.Battery_Voltage_V - 51.2) < 0.1, "InBatV should be 51.2V");
+      Assert (abs (Data.Discharge_Rate_Pct - 5.0) < 0.1, "OutWRte should be 5%");
+      Assert (abs (Data.Charge_Rate_Pct - 10.0) < 0.1, "InWRte should be 10%");
+      Assert (Data.Status = Charging, "ChaSt should be Charging");
+
+      --  Short response must fail with Invalid_Response
+      Short (0) := 16#03#;
+      Short (1) := 4;
+      Decode_Storage_Response (Short, 6, Data, Result);
+      Assert (Result = Invalid_Response, "Short Model 124 response -> Invalid_Response");
    end Test_Storage_Status_Decode;
 
    procedure Test_Storage_Capacity_Decode (T : in Out Test_Case'Class);
    procedure Test_Storage_Capacity_Decode (T : in Out Test_Case'Class) is
       pragma Unreferenced (T);
-      Buffer : Protocol.PDU_Buffer := [others => 0];
-      Max_Cha, Max_Dis, Stored, Cap : Float;
-      Result : Ada_Modbus.Status;
+      Buffer : Protocol.PDU_Buffer;
+      Length : Natural;
    begin
-      --  Build response: FC=03, ByteCount=16, 8 registers
-      Buffer (0) := 16#03#;
-      Buffer (1) := 16;
-      --  Max charge = 5000W, SF = 0 at offset 2-5
-      Buffer (2) := 16#13#; Buffer (3) := 16#88#;  -- 5000
-      Buffer (4) := 16#00#; Buffer (5) := 16#00#;  -- SF=0
-      --  Max discharge = 5000W, SF = 0 at offset 6-9
-      Buffer (6) := 16#13#; Buffer (7) := 16#88#;  -- 5000
-      Buffer (8) := 16#00#; Buffer (9) := 16#00#;  -- SF=0
-      --  Stored = 7500Wh, SF = 0 at offset 10-13
-      Buffer (10) := 16#1D#; Buffer (11) := 16#4C#;  -- 7500
-      Buffer (12) := 16#00#; Buffer (13) := 16#00#;  -- SF=0
-      --  Capacity = 10000Wh, SF = 0 at offset 14-17
-      Buffer (14) := 16#27#; Buffer (15) := 16#10#;  -- 10000
-      Buffer (16) := 16#00#; Buffer (17) := 16#00#;  -- SF=0
+      Encode_Read_Storage_Request (40000, 100, Buffer, Length);
+      Assert (Length = 5, "Read storage request length should be 5");
+      Assert (Buffer (0) = 16#03#, "FC should be 0x03");
+      Assert (Natural (Buffer (1)) * 256 + Natural (Buffer (2)) = 40102,
+              "Start address should be Base+Offset+2");
+      Assert (Natural (Buffer (3)) * 256 + Natural (Buffer (4)) = 24,
+              "Quantity should be 24");
 
-      Decode_Capacity_Response (Buffer, 18, Max_Cha, Max_Dis, Stored, Cap, Result);
+      Encode_Set_Control_Request (40000, 100, Storage.Charge, Buffer, Length);
+      Assert (Length = 5, "Set control request length should be 5");
+      Assert (Buffer (0) = 16#06#, "Set control should use FC 06");
+      Assert (Natural (Buffer (1)) * 256 + Natural (Buffer (2)) = 40105,
+              "Set control targets StorCtl_Mod (offset 5)");
+      Assert (Buffer (4) = 1, "Charge bitfield should be 1");
 
-      Assert (Result = Success, "Decode should succeed");
-      Assert (abs (Max_Cha - 5000.0) < 0.1, "Max charge should be 5000W");
-      Assert (abs (Max_Dis - 5000.0) < 0.1, "Max discharge should be 5000W");
-      Assert (abs (Stored - 7500.0) < 0.1, "Stored should be 7500Wh");
-      Assert (abs (Cap - 10000.0) < 0.1, "Capacity should be 10000Wh");
+      Encode_Set_Power_Request (40000, 100, -40, Buffer, Length);
+      Assert (Length = 10, "Set power request length should be 10");
+      Assert (Buffer (0) = 16#10#, "Set power should use FC 16");
+      Assert (Natural (Buffer (1)) * 256 + Natural (Buffer (2)) = 40112,
+              "Set power targets OutWRte (offset 12)");
+      Assert (Buffer (7) = 40, "OutWRte should be 40 for -40%");
+      Assert (Buffer (9) = 0, "InWRte should be 0 for -40%");
    end Test_Storage_Capacity_Decode;
 
    ---------------------------------------------------------------------------
@@ -645,7 +666,9 @@ package body Test_SunSpec is
       Regs (Nameplate.Reg_WHRtg_SF - 2) := 0;
       Regs (Nameplate.Reg_AhrRtg_SF - 2) := 0;
       Regs (Nameplate.Reg_MaxChaRte_SF - 2) := 0;
-      Regs (Nameplate.Reg_MaxDisChaRte_SF - 2) := 0;
+      Regs (Nameplate.Reg_MaxDisChaRte_SF - 2) := 65535;  --  SF = -1 (independent!)
+      Regs (Nameplate.Reg_MaxChaRte - 2) := 5000;
+      Regs (Nameplate.Reg_MaxDisChaRte - 2) := 45000;     --  4500.0 W with SF = -1
       --  Max current = 45A
       Regs (Nameplate.Reg_ARtg - 2) := 450;
       Regs (Nameplate.Reg_ARtg_SF - 2) := 65535;  -- SF = -1
@@ -657,6 +680,8 @@ package body Test_SunSpec is
       Assert (abs (Data.Max_Power_W - 10000.0) < 0.1, "Max power should be 10kW");
       Assert (abs (Data.Max_VA - 11000.0) < 0.1, "Max VA should be 11kVA");
       Assert (abs (Data.Max_Current_A - 45.0) < 0.1, "Max current should be 45A");
+      Assert (abs (Data.Max_Charge_W - 5000.0) < 0.1, "Max charge should be 5000W");
+      Assert (abs (Data.Max_Discharge_W - 4500.0) < 0.1, "Max discharge should use DisCha_SF");
    end Test_Nameplate_Decode;
 
    ---------------------------------------------------------------------------
@@ -714,11 +739,12 @@ package body Test_SunSpec is
       Regs : Register_Array (0 .. 3);
    begin
       Encode_Power_Limit (Limit_Pct => 60.0, Enabled => True, Regs => Regs);
-
-      --  Enabled = 1
       Assert (Regs (0) = 1, "Enable register should be 1");
-      --  60% = 6000 (assuming SF=-2 internally, or 60 if SF=0)
-      Assert (Regs (1) > 0, "Limit should be set");
+      Assert (Regs (1) = 60, "Limit should be 60 for SF=0");
+
+      Encode_Power_Limit (Limit_Pct => 60.0, Enabled => True, Regs => Regs, SF => -2);
+      Assert (Regs (0) = 1, "Enable register should be 1");
+      Assert (Regs (1) = 6000, "Limit should be 6000 for SF=-2");
    end Test_DER_Power_Limit_Encode;
 
    procedure Test_DER_Status_Decode (T : in Out Test_Case'Class);
@@ -729,10 +755,10 @@ package body Test_SunSpec is
       Stat : DER_Status;
    begin
       --  All offsets use (Reg_X - 2) in the implementation
-      --  Operating state = 4 (Running)
-      Regs (DER.Reg_701_St - 2) := 4;
-      --  Connection state = 2 (Connected)
-      Regs (DER.Reg_701_ConnSt - 2) := 2;
+      --  Inverter state InvSt = 3 (Running, 0-based)
+      Regs (DER.Reg_701_InvSt - 2) := 3;
+      --  Connection state ConnSt = 1 (Connected, 0-based)
+      Regs (DER.Reg_701_ConnSt - 2) := 1;
       --  Active power = 5000W (SF = 0)
       Regs (DER.Reg_701_W - 2) := 5000;
       Regs (DER.Reg_701_W_SF - 2) := 0;
@@ -823,7 +849,56 @@ package body Test_SunSpec is
       Assert (Data.Bat_State = Battery.State_Charging, "State should be Charging");
       Assert (abs (Data.Cell_V_Max - 4.2) < 0.01, "Max cell should be 4.2V");
       Assert (abs (Data.Cell_V_Min - 3.8) < 0.01, "Min cell should be 3.8V");
+      Assert (not Data.Has_Alarm, "No alarm when Evt1=0");
+
+      --  Battery Flow (10), Fault (99), and 32-bit Evt1 low word alarm
+      Regs (Battery.Reg_Typ - 2) := 10;
+      Regs (Battery.Reg_State - 2) := 99;
+      Regs (Battery.Reg_Evt1 - 2) := 0;
+      Regs (Battery.Reg_Evt1 - 1) := 1;
+      Decode_Battery_Data (Regs, SF, Data);
+      Assert (Data.Bat_Type = Battery_Flow, "Type 10 should be Battery_Flow");
+      Assert (Data.Bat_State = Battery.State_Fault, "State 99 should be State_Fault");
+      Assert (Data.Has_Alarm, "Evt1 low word alarm must set Has_Alarm");
+
+      --  32-bit Not-Implemented Evt1 = 0xFFFF_FFFF must not trigger alarm
+      Regs (Battery.Reg_Evt1 - 2) := 16#FFFF#;
+      Regs (Battery.Reg_Evt1 - 1) := 16#FFFF#;
+      Decode_Battery_Data (Regs, SF, Data);
+      Assert (not Data.Has_Alarm, "Evt1=0xFFFFFFFF should not set Has_Alarm");
    end Test_Battery_Decode;
+
+   procedure Test_Edge_Cases_Extra (T : in Out Test_Case'Class);
+   procedure Test_Edge_Cases_Extra (T : in Out Test_Case'Class) is
+      pragma Unreferenced (T);
+      Str_Regs : constant Register_Array (0 .. 3) :=
+        [16#4142#, 16#0043#, 16#4445#, 16#4647#];  --  "AB\0CDEFG"
+      S_Out    : SunSpec_String;
+      S_Len    : Natural;
+      Iter     : Model_Iterator;
+      AC_Buf   : Protocol.PDU_Buffer := [others => 0];
+      I_A, V_V, P_W, F_Hz : Float;
+      Res      : Ada_Modbus.Status;
+   begin
+      --  Decode_String must stop at first embedded NUL
+      Decode_String (Str_Regs, S_Out, S_Len);
+      Assert (S_Len = 2 and then S_Out (1 .. 2) = "AB",
+              "Decode_String should terminate at first NUL");
+
+      --  Advance_Model_Iterator must not wrap around 16-bit address space
+      Init_Model_Iterator (Iter, Base_Address => 65000, Max_Offset => 65535);
+      Advance_Model_Iterator (Iter, 600);
+      Assert (not Iter.Is_Valid, "Iterator overflow past 65534 must invalidate");
+
+      --  Inverter AC power must decode as signed int16
+      AC_Buf (0) := 16#03#;
+      AC_Buf (1) := 32;  --  16 registers
+      AC_Buf (2 + 12 * 2) := 16#FF#;
+      AC_Buf (2 + 12 * 2 + 1) := 16#9C#;  --  -100 W
+      Decode_AC_Measurements_Response (AC_Buf, 34, I_A, V_V, P_W, F_Hz, Res);
+      Assert (Res = Success and then abs (P_W - (-100.0)) < 0.1,
+              "Inverter AC power should decode negative signed int16");
+   end Test_Edge_Cases_Extra;
 
    ---------------------
    -- Register_Tests --
@@ -891,6 +966,8 @@ package body Test_SunSpec is
       --  Battery package tests
       Registration.Register_Routine (T, Test_Battery_Decode'Access,
                           "Battery decode");
+      Registration.Register_Routine (T, Test_Edge_Cases_Extra'Access,
+                          "SunSpec NUL, overflow, signed AC power");
    end Register_Tests;
 
    -----------

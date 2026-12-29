@@ -29,9 +29,11 @@ is
    type Coil_Array is array (Natural range <>) of Coil_Value
      with Pack;
 
-   --  Slave/Unit address
-   type Unit_Id is new Interfaces.Unsigned_8 range 0 .. 247;
-   Broadcast_Address : constant Unit_Id := 0;
+   --  Slave/Unit address (0..247 for RTU/ASCII; 0xFF/255 also valid in Modbus TCP)
+   type Unit_Id is new Interfaces.Unsigned_8 range 0 .. 255;
+   Broadcast_Address   : constant Unit_Id := 0;
+   Max_Serial_Unit_Id  : constant Unit_Id := 247;
+   TCP_Default_Unit_Id : constant Unit_Id := 255;
 
    --  Function codes
    type Function_Code is new Interfaces.Unsigned_8;

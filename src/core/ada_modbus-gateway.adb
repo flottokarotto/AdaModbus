@@ -11,12 +11,13 @@ is
    ----------------
 
    procedure TCP_To_RTU
-     (TCP_ADU        : Protocol.TCP.ADU_Buffer;
+     (TCP_ADU         : Protocol.TCP.ADU_Buffer;
       TCP_Length      : Protocol.TCP.ADU_Data_Length;
-      RTU_ADU        : out Protocol.RTU.ADU_Buffer;
+      RTU_ADU         : out Protocol.RTU.ADU_Buffer;
       RTU_Length      : out Natural;
       Transaction     : out Protocol.TCP.Transaction_Id;
-      Result          : out Status)
+      Result          : out Status;
+      Allow_Broadcast : Boolean := False)
    is
       Unit    : Unit_Id;
       PDU     : Protocol.PDU_Buffer;
@@ -37,6 +38,17 @@ is
          Result     => Result);
 
       if Result /= Success then
+         return;
+      end if;
+
+      --  Validate unit ID for serial RTU bus (avoid accidental broadcast on Unit 0
+      --  and reject TCP-only Unit ID 255)
+      if Unit > Max_Serial_Unit_Id then
+         Result := Invalid_Request;
+         return;
+      end if;
+      if Unit = Broadcast_Address and then not Allow_Broadcast then
+         Result := Invalid_Request;
          return;
       end if;
 

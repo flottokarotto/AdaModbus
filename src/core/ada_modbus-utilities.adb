@@ -228,6 +228,22 @@ is
    -- From_Float_32 --
    -------------------
 
+   ----------------------
+   -- Is_Valid_Float_32 --
+   ----------------------
+
+   function Is_Valid_Float_32
+     (High_Word : Register_Value;
+      Low_Word  : Register_Value;
+      Order     : Word_Order := Big_Endian) return Boolean
+   is
+      use type Interfaces.Unsigned_32;
+      Raw : constant Interfaces.Unsigned_32 :=
+        To_Unsigned_32 (High_Word, Low_Word, Order);
+   begin
+      return (Raw and 16#7F80_0000#) /= 16#7F80_0000#;
+   end Is_Valid_Float_32;
+
    procedure From_Float_32
      (Value     : IEEE_Float_32;
       High_Word : out Register_Value;

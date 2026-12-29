@@ -2,9 +2,11 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
+with AUnit; use AUnit;
 with AUnit.Run;
 with AUnit.Reporter.Text;
 with AUnit.Test_Suites; use AUnit.Test_Suites;
+with Ada.Command_Line;
 
 with Test_CRC;
 with Test_LRC;
@@ -20,6 +22,9 @@ with Test_SunSpec;
 with Test_Delta_Charger;
 with Test_Gateway;
 with Test_Record_IO;
+with Test_Scaling;
+with Test_Slave_Generic;
+with Test_Energy;
 
 procedure Test_Runner is
 
@@ -56,12 +61,25 @@ procedure Test_Runner is
       --  Record_IO tests
       S.Add_Test (Test_Record_IO.Suite);
 
+      --  Scaling & Scaled_IO tests
+      S.Add_Test (Test_Scaling.Suite);
+
+      --  Slave_Generic tests
+      S.Add_Test (Test_Slave_Generic.Suite);
+
+      --  Energy modules tests
+      S.Add_Test (Test_Energy.Suite);
+
       return S;
    end Suite;
 
-   procedure Run is new AUnit.Run.Test_Runner (Suite);
+   function Run is new AUnit.Run.Test_Runner_With_Status (Suite);
 
    Reporter : AUnit.Reporter.Text.Text_Reporter;
+   Result   : AUnit.Status;
 begin
-   Run (Reporter);
+   Result := Run (Reporter);
+   if Result /= AUnit.Success then
+      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+   end if;
 end Test_Runner;

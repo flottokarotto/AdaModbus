@@ -134,9 +134,9 @@ package body Test_PDU is
               "0x0A should be Gateway Path");
       Assert (From_Exception_Byte (16#0B#) = Exception_Gateway_Target,
               "0x0B should be Gateway Target");
-      --  Unknown code defaults to Illegal Function
-      Assert (From_Exception_Byte (16#FF#) = Exception_Illegal_Function,
-              "Unknown code should default to Illegal Function");
+      --  Unknown code returns Invalid_Response
+      Assert (From_Exception_Byte (16#FF#) = Invalid_Response,
+              "Unknown code should return Invalid_Response");
    end Test_Exception_Codes;
 
    --  Test: Write Multiple Coils encoding

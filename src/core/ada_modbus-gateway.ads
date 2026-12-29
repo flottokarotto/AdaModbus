@@ -22,12 +22,13 @@ is
    --  Extracts the PDU from the MBAP frame and wraps it in an RTU frame.
    --  The Transaction_Id is returned so it can be used in the response.
    procedure TCP_To_RTU
-     (TCP_ADU        : Protocol.TCP.ADU_Buffer;
+     (TCP_ADU         : Protocol.TCP.ADU_Buffer;
       TCP_Length      : Protocol.TCP.ADU_Data_Length;
-      RTU_ADU        : out Protocol.RTU.ADU_Buffer;
+      RTU_ADU         : out Protocol.RTU.ADU_Buffer;
       RTU_Length      : out Natural;
       Transaction     : out Protocol.TCP.Transaction_Id;
-      Result          : out Status);
+      Result          : out Status;
+      Allow_Broadcast : Boolean := False);
 
    --  Convert a Modbus RTU response to a Modbus TCP response.
    --  Extracts the PDU from the RTU frame and wraps it in an MBAP frame

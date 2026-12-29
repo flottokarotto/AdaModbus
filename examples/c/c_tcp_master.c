@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
-#include "../c_api/ada_modbus.h"
+#include "ada_modbus.h"
 
 /* Default connection settings */
 #define DEFAULT_HOST "localhost"
@@ -51,7 +51,6 @@ static void print_help(void) {
 static void print_status(modbus_status_t status) {
     const char* msg = modbus_status_string(status);
     printf("  Status: %s\n", msg);
-    free((void*)msg);
 }
 
 /**
@@ -376,7 +375,6 @@ int main(int argc, char* argv[]) {
     if (status != MODBUS_SUCCESS) {
         const char* err = modbus_tcp_last_error(g_conn);
         printf("Connection failed: %s\n", err);
-        free((void*)err);
         modbus_tcp_destroy(g_conn);
         return 1;
     }

@@ -44,6 +44,16 @@ extern "C" {
 #define MODBUS_SERIAL_ERROR         2
 
 /*============================================================================
+ * Handle Types (Opaque)
+ *============================================================================*/
+
+/** @brief Opaque handle for serial port connection */
+typedef struct modbus_serial_s* modbus_serial_handle_t;
+
+/** @brief Opaque handle for RTU master context */
+typedef struct modbus_rtu_master_s* modbus_rtu_master_handle_t;
+
+/*============================================================================
  * Serial Port Functions
  *============================================================================*/
 
@@ -51,13 +61,13 @@ extern "C" {
  * @brief Create a new serial connection handle
  * @return Handle for serial operations, or NULL on failure
  */
-void* modbus_serial_create(void);
+modbus_serial_handle_t modbus_serial_create(void);
 
 /**
  * @brief Destroy a serial connection handle
  * @param handle Handle from modbus_serial_create()
  */
-void modbus_serial_destroy(void* handle);
+void modbus_serial_destroy(modbus_serial_handle_t handle);
 
 /**
  * @brief Open serial port
@@ -69,28 +79,28 @@ void modbus_serial_destroy(void* handle);
  * @param stop_bits MODBUS_STOP_1 or MODBUS_STOP_2
  * @return MODBUS_SUCCESS on success, error code otherwise
  */
-int modbus_serial_open(void* handle, const char* port, int baud,
+int modbus_serial_open(modbus_serial_handle_t handle, const char* port, int baud,
                        int data_bits, int parity, int stop_bits);
 
 /**
  * @brief Close serial port
  * @param handle Handle from modbus_serial_create()
  */
-void modbus_serial_close(void* handle);
+void modbus_serial_close(modbus_serial_handle_t handle);
 
 /**
  * @brief Get connection state
  * @param handle Handle from modbus_serial_create()
  * @return MODBUS_SERIAL_DISCONNECTED, MODBUS_SERIAL_CONNECTED, or MODBUS_SERIAL_ERROR
  */
-int modbus_serial_state(void* handle);
+int modbus_serial_state(modbus_serial_handle_t handle);
 
 /**
  * @brief Get last error message
  * @param handle Handle from modbus_serial_create()
- * @return Error message string (do not free)
+ * @return Error message string owned by handle (or static if NULL). Do NOT free.
  */
-const char* modbus_serial_last_error(void* handle);
+const char* modbus_serial_last_error(modbus_serial_handle_t handle);
 
 /*============================================================================
  * RTU Master Functions
@@ -99,17 +109,19 @@ const char* modbus_serial_last_error(void* handle);
 /**
  * @brief Create RTU master context
  * @param serial_handle Handle from modbus_serial_create()
- * @param unit_id Default slave unit ID (1-247)
+ * @param unit_id Default slave unit ID (0-247)
  * @param timeout_ms Default timeout in milliseconds
  * @return RTU master handle, or NULL on failure
  */
-void* modbus_rtu_master_create(void* serial_handle, uint8_t unit_id, int timeout_ms);
+modbus_rtu_master_handle_t modbus_rtu_master_create(modbus_serial_handle_t serial_handle,
+                                                    uint8_t unit_id,
+                                                    int timeout_ms);
 
 /**
  * @brief Destroy RTU master context
  * @param handle Handle from modbus_rtu_master_create()
  */
-void modbus_rtu_master_destroy(void* handle);
+void modbus_rtu_master_destroy(modbus_rtu_master_handle_t handle);
 
 /**
  * @brief Read holding registers (FC 03)
@@ -121,7 +133,7 @@ void modbus_rtu_master_destroy(void* handle);
  * @param timeout_ms Request timeout in milliseconds
  * @return MODBUS_SUCCESS on success, error code otherwise
  */
-int modbus_rtu_read_holding_registers(void* handle, uint8_t slave,
+int modbus_rtu_read_holding_registers(modbus_rtu_master_handle_t handle, uint8_t slave,
                                       uint16_t start_address, uint16_t quantity,
                                       uint16_t* values, int timeout_ms);
 
@@ -135,7 +147,7 @@ int modbus_rtu_read_holding_registers(void* handle, uint8_t slave,
  * @param timeout_ms Request timeout in milliseconds
  * @return MODBUS_SUCCESS on success, error code otherwise
  */
-int modbus_rtu_read_input_registers(void* handle, uint8_t slave,
+int modbus_rtu_read_input_registers(modbus_rtu_master_handle_t handle, uint8_t slave,
                                     uint16_t start_address, uint16_t quantity,
                                     uint16_t* values, int timeout_ms);
 
@@ -148,7 +160,7 @@ int modbus_rtu_read_input_registers(void* handle, uint8_t slave,
  * @param timeout_ms Request timeout in milliseconds
  * @return MODBUS_SUCCESS on success, error code otherwise
  */
-int modbus_rtu_write_single_register(void* handle, uint8_t slave,
+int modbus_rtu_write_single_register(modbus_rtu_master_handle_t handle, uint8_t slave,
                                      uint16_t address, uint16_t value,
                                      int timeout_ms);
 
@@ -162,7 +174,7 @@ int modbus_rtu_write_single_register(void* handle, uint8_t slave,
  * @param timeout_ms Request timeout in milliseconds
  * @return MODBUS_SUCCESS on success, error code otherwise
  */
-int modbus_rtu_write_multiple_registers(void* handle, uint8_t slave,
+int modbus_rtu_write_multiple_registers(modbus_rtu_master_handle_t handle, uint8_t slave,
                                         uint16_t start_address, uint16_t quantity,
                                         const uint16_t* values, int timeout_ms);
 
@@ -176,7 +188,7 @@ int modbus_rtu_write_multiple_registers(void* handle, uint8_t slave,
  * @param timeout_ms Request timeout in milliseconds
  * @return MODBUS_SUCCESS on success, error code otherwise
  */
-int modbus_rtu_read_coils(void* handle, uint8_t slave,
+int modbus_rtu_read_coils(modbus_rtu_master_handle_t handle, uint8_t slave,
                           uint16_t start_address, uint16_t quantity,
                           uint8_t* values, int timeout_ms);
 
@@ -189,7 +201,7 @@ int modbus_rtu_read_coils(void* handle, uint8_t slave,
  * @param timeout_ms Request timeout in milliseconds
  * @return MODBUS_SUCCESS on success, error code otherwise
  */
-int modbus_rtu_write_single_coil(void* handle, uint8_t slave,
+int modbus_rtu_write_single_coil(modbus_rtu_master_handle_t handle, uint8_t slave,
                                  uint16_t address, int value,
                                  int timeout_ms);
 

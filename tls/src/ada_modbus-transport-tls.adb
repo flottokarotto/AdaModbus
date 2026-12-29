@@ -11,7 +11,6 @@ with Ada.Streams;
 with Ada.Streams.Stream_IO;
 with Ada.Unchecked_Deallocation;
 with GNAT.Semaphores;
-with SPARKNaCl;
 with SPARKTLS.Cert_Verify;
 with SPARKTLS.Client;
 with SPARKTLS.Credentials;
@@ -202,7 +201,9 @@ package body Ada_Modbus.Transport.TLS is
             Try_Bundle ("/etc/ssl/certs/ca-certificates.crt");
             Try_Bundle ("/etc/pki/tls/certs/ca-bundle.crt");
             Try_Bundle ("/etc/ssl/ca-bundle.pem");
-            Roots_Init_Done := True;
+            if Roots_Init_OK then
+               Roots_Init_Done := True;
+            end if;
          end if;
          OK := Roots_Init_OK;
       exception
@@ -280,6 +281,7 @@ package body Ada_Modbus.Transport.TLS is
       end if;
 
       if Connection.Own_Identity /= null then
+         SPARKTLS.Cert_Verify.Sanitize_Identity (Connection.Own_Identity.all);
          Free_Identity (Connection.Own_Identity);
       end if;
 
@@ -296,8 +298,12 @@ package body Ada_Modbus.Transport.TLS is
          Connection.Sock := GNAT.Sockets.No_Socket;
       end if;
 
+      Connection.Plain_Buf := [others => 0];
       Connection.Plain_Pos := 1;
       Connection.Plain_Len := 0;
+      Connection.Wire_Buf  := [others => 0];
+      Connection.Wire_Pos  := 0;
+      Connection.Wire_Len  := 0;
    end Cleanup_Resources;
 
    function Active_Session_State
@@ -385,34 +391,103 @@ package body Ada_Modbus.Transport.TLS is
    type IO_Outcome is (IO_OK, IO_Timeout, IO_EOF, IO_Error);
 
    procedure Send_Stream_All
-     (Sock   : GNAT.Sockets.Socket_Type;
-      Data   : Stream_Element_Array;
-      OK     : out Boolean;
-      Err    : out Unbounded_String)
+     (Sock     : GNAT.Sockets.Socket_Type;
+      Data     : Stream_Element_Array;
+      Deadline : Time;
+      OK       : out Boolean;
+      Err      : out Unbounded_String)
    is
-      Offset : Stream_Element_Offset := Data'First;
-      Last   : Stream_Element_Offset;
+      Offset   : Stream_Element_Offset := Data'First;
+      Last     : Stream_Element_Offset;
+      Selector : GNAT.Sockets.Selector_Type;
+      R_Set    : GNAT.Sockets.Socket_Set_Type;
+      W_Set    : GNAT.Sockets.Socket_Set_Type;
+      Sel_Stat : GNAT.Sockets.Selector_Status;
+      Sel_Open : Boolean := False;
    begin
       OK  := False;
       Err := Null_Unbounded_String;
+
+      if Data'Length = 0 then
+         OK := True;
+         return;
+      end if;
+
+      GNAT.Sockets.Create_Selector (Selector);
+      Sel_Open := True;
+
       while Offset <= Data'Last loop
+         declare
+            Remaining : constant Time_Span := Deadline - Clock;
+         begin
+            if Remaining <= Time_Span_Zero then
+               GNAT.Sockets.Close_Selector (Selector);
+               Sel_Open := False;
+               Err := To_Unbounded_String ("Socket send timeout");
+               return;
+            end if;
+
+            GNAT.Sockets.Empty (R_Set);
+            GNAT.Sockets.Empty (W_Set);
+            GNAT.Sockets.Set (W_Set, Sock);
+            GNAT.Sockets.Check_Selector
+              (Selector, R_Set, W_Set, Sel_Stat, To_Duration (Remaining));
+         end;
+
+         if Sel_Stat = GNAT.Sockets.Expired then
+            GNAT.Sockets.Close_Selector (Selector);
+            Sel_Open := False;
+            Err := To_Unbounded_String ("Socket send timeout");
+            return;
+         elsif Sel_Stat /= GNAT.Sockets.Completed
+           or else not GNAT.Sockets.Is_Set (W_Set, Sock)
+         then
+            GNAT.Sockets.Close_Selector (Selector);
+            Sel_Open := False;
+            Err := To_Unbounded_String ("Socket write selector aborted");
+            return;
+         end if;
+
          GNAT.Sockets.Send_Socket (Sock, Data (Offset .. Data'Last), Last);
          if Last < Offset then
+            GNAT.Sockets.Close_Selector (Selector);
+            Sel_Open := False;
             Err := To_Unbounded_String ("Socket closed while writing data");
             return;
          end if;
          Offset := Last + 1;
       end loop;
+
+      GNAT.Sockets.Close_Selector (Selector);
+      Sel_Open := False;
       OK := True;
    exception
       when E : GNAT.Sockets.Socket_Error =>
+         if Sel_Open then
+            begin
+               GNAT.Sockets.Close_Selector (Selector);
+            exception
+               when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
+            end;
+         end if;
          Err := To_Unbounded_String
            ("Socket send error: " & Ada.Exceptions.Exception_Message (E));
+         OK := False;
+      when E : others =>
+         if Sel_Open then
+            begin
+               GNAT.Sockets.Close_Selector (Selector);
+            exception
+               when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
+            end;
+         end if;
+         Err := To_Unbounded_String (Ada.Exceptions.Exception_Message (E));
          OK := False;
    end Send_Stream_All;
 
    procedure Drain_And_Send
      (Connection : in out TLS_Connection;
+      Deadline   : Time;
       OK         : out Boolean;
       Err        : out Unbounded_String)
    is
@@ -437,103 +512,116 @@ package body Ada_Modbus.Transport.TLS is
             for I in 0 .. N - 1 loop
                Raw (Stream_Element_Offset (I) + 1) := Stream_Element (Out_Buf (I));
             end loop;
-            Send_Stream_All (Connection.Sock, Raw, OK, Err);
+            Send_Stream_All (Connection.Sock, Raw, Deadline, OK, Err);
             exit when not OK;
          end;
       end loop;
    end Drain_And_Send;
 
-   procedure Recv_Exact_With_Deadline
-     (Sock     : GNAT.Sockets.Socket_Type;
-      Deadline : Time;
-      Buf      : out SPARKNaCl.Byte_Seq;
-      Outcome  : out IO_Outcome;
-      Err      : out Unbounded_String)
+   --  Stream-preserving ciphertext feed: never drops partial record bytes on timeout
+   procedure Feed_Wire_Chunk
+     (Connection : in out TLS_Connection;
+      Deadline   : Time;
+      Outcome    : out IO_Outcome;
+      Err        : out Unbounded_String)
    is
-      Total     : constant Stream_Element_Offset := Stream_Element_Offset (Buf'Length);
-      Raw       : Stream_Element_Array (1 .. Total);
-      Offset    : Stream_Element_Offset := 1;
-      Last      : Stream_Element_Offset;
-      Selector  : GNAT.Sockets.Selector_Type;
-      R_Set     : GNAT.Sockets.Socket_Set_Type;
-      W_Set     : GNAT.Sockets.Socket_Set_Type;
-      Sel_Stat  : GNAT.Sockets.Selector_Status;
-      Sel_Open  : Boolean := False;
+      procedure Feed_Pending (Fed : out SPARKNaCl.N32) is
+         Pending_Len : constant SPARKNaCl.N32 :=
+           Connection.Wire_Len - Connection.Wire_Pos;
+         Slice       : SPARKNaCl.Byte_Seq (0 .. Pending_Len - 1);
+      begin
+         for I in 0 .. Pending_Len - 1 loop
+            Slice (I) := Connection.Wire_Buf (Connection.Wire_Pos + I);
+         end loop;
+
+         if Connection.Client_Sess /= null then
+            SPARKTLS.Feed_Ciphertext (Connection.Client_Sess.all, Slice, Fed);
+         elsif Connection.Server_Sess /= null then
+            SPARKTLS.Feed_Ciphertext (Connection.Server_Sess.all, Slice, Fed);
+         else
+            Fed := 0;
+         end if;
+
+         Connection.Wire_Pos := Connection.Wire_Pos + Fed;
+         if Connection.Wire_Pos >= Connection.Wire_Len then
+            Connection.Wire_Pos := 0;
+            Connection.Wire_Len := 0;
+         end if;
+      end Feed_Pending;
+
+      Selector : GNAT.Sockets.Selector_Type;
+      R_Set    : GNAT.Sockets.Socket_Set_Type;
+      W_Set    : GNAT.Sockets.Socket_Set_Type;
+      Sel_Stat : GNAT.Sockets.Selector_Status;
+      Sel_Open : Boolean := False;
+      Raw      : Stream_Element_Array (1 .. Stream_Element_Offset (Wire_Buf_Capacity));
+      Last     : Stream_Element_Offset;
+      Fed      : SPARKNaCl.N32;
    begin
-      Buf     := [others => 0];
       Outcome := IO_Error;
       Err     := Null_Unbounded_String;
 
-      if Total = 0 then
-         Outcome := IO_OK;
+      if Connection.Wire_Pos < Connection.Wire_Len then
+         Feed_Pending (Fed);
+         if Fed > 0 then
+            Outcome := IO_OK;
+         else
+            Err     := To_Unbounded_String ("SPARKTLS input buffer full");
+            Outcome := IO_Error;
+         end if;
          return;
       end if;
 
-      GNAT.Sockets.Create_Selector (Selector);
-      Sel_Open := True;
-
-      while Offset <= Total loop
-         declare
-            Remaining : constant Time_Span := Deadline - Clock;
-            Wait_Dur  : Duration;
-         begin
-            if Remaining <= Time_Span_Zero and then Offset = 1 then
-               Wait_Dur := 0.0;
-            elsif Remaining <= Time_Span_Zero then
-               GNAT.Sockets.Close_Selector (Selector);
-               Sel_Open := False;
-               Outcome  := IO_Timeout;
-               return;
-            else
-               Wait_Dur := To_Duration (Remaining);
-            end if;
-
-            GNAT.Sockets.Empty (R_Set);
-            GNAT.Sockets.Empty (W_Set);
-            GNAT.Sockets.Set (R_Set, Sock);
-            GNAT.Sockets.Check_Selector
-              (Selector, R_Set, W_Set, Sel_Stat, Wait_Dur);
-         end;
-
-         if Sel_Stat = GNAT.Sockets.Expired then
-            GNAT.Sockets.Close_Selector (Selector);
-            Sel_Open := False;
-            Outcome  := IO_Timeout;
-            return;
-         elsif Sel_Stat /= GNAT.Sockets.Completed
-           or else not GNAT.Sockets.Is_Set (R_Set, Sock)
-         then
-            GNAT.Sockets.Close_Selector (Selector);
-            Sel_Open := False;
-            Err      := To_Unbounded_String ("Socket selector aborted");
-            Outcome  := IO_Error;
+      declare
+         Remaining : constant Time_Span := Deadline - Clock;
+      begin
+         if Remaining <= Time_Span_Zero then
+            Outcome := IO_Timeout;
             return;
          end if;
 
-         GNAT.Sockets.Receive_Socket (Sock, Raw (Offset .. Total), Last);
-         if Last < Offset then
-            GNAT.Sockets.Close_Selector (Selector);
-            Sel_Open := False;
-            if Offset = 1 then
-               Outcome := IO_EOF;
-            else
-               Err     := To_Unbounded_String ("Unexpected EOF in TLS record");
-               Outcome := IO_Error;
-            end if;
-            return;
-         end if;
-         Offset := Last + 1;
-      end loop;
+         GNAT.Sockets.Create_Selector (Selector);
+         Sel_Open := True;
+         GNAT.Sockets.Empty (R_Set);
+         GNAT.Sockets.Empty (W_Set);
+         GNAT.Sockets.Set (R_Set, Connection.Sock);
+         GNAT.Sockets.Check_Selector
+           (Selector, R_Set, W_Set, Sel_Stat, To_Duration (Remaining));
+         GNAT.Sockets.Close_Selector (Selector);
+         Sel_Open := False;
+      end;
 
-      GNAT.Sockets.Close_Selector (Selector);
-      Sel_Open := False;
+      if Sel_Stat = GNAT.Sockets.Expired then
+         Outcome := IO_Timeout;
+         return;
+      elsif Sel_Stat /= GNAT.Sockets.Completed
+        or else not GNAT.Sockets.Is_Set (R_Set, Connection.Sock)
+      then
+         Err     := To_Unbounded_String ("Socket selector aborted");
+         Outcome := IO_Error;
+         return;
+      end if;
 
-      for K in 0 .. Buf'Length - 1 loop
-         Buf (Buf'First + SPARKNaCl.N32 (K)) :=
-           SPARKNaCl.Byte (Raw (Stream_Element_Offset (K) + 1));
+      GNAT.Sockets.Receive_Socket (Connection.Sock, Raw, Last);
+      if Last < 1 then
+         Outcome := IO_EOF;
+         return;
+      end if;
+
+      for I in 1 .. Last loop
+         Connection.Wire_Buf (SPARKNaCl.N32 (I - 1)) := SPARKNaCl.Byte (Raw (I));
       end loop;
+      Connection.Wire_Pos := 0;
+      Connection.Wire_Len := SPARKNaCl.N32 (Last);
+
+      Feed_Pending (Fed);
+      if Fed = 0 then
+         Err     := To_Unbounded_String ("SPARKTLS input buffer full");
+         Outcome := IO_Error;
+         return;
+      end if;
+
       Outcome := IO_OK;
-
    exception
       when E : GNAT.Sockets.Socket_Error =>
          if Sel_Open then
@@ -556,60 +644,7 @@ package body Ada_Modbus.Transport.TLS is
          end if;
          Err     := To_Unbounded_String (Ada.Exceptions.Exception_Message (E));
          Outcome := IO_Error;
-   end Recv_Exact_With_Deadline;
-
-   procedure Feed_One_TLS_Record
-     (Connection : in out TLS_Connection;
-      Deadline   : Time;
-      Outcome    : out IO_Outcome;
-      Err        : out Unbounded_String)
-   is
-      Net_Buf : SPARKNaCl.Byte_Seq (0 .. 16644);
-      Rec_Len : SPARKNaCl.N32;
-      Fed     : SPARKNaCl.N32;
-   begin
-      Recv_Exact_With_Deadline
-        (Connection.Sock, Deadline, Net_Buf (0 .. 4), Outcome, Err);
-      if Outcome /= IO_OK then
-         return;
-      end if;
-
-      Rec_Len :=
-        SPARKNaCl.N32 (Net_Buf (3)) * 256 + SPARKNaCl.N32 (Net_Buf (4));
-      if Rec_Len = 0 or else Rec_Len > 16640 then
-         Err     := To_Unbounded_String
-           ("Invalid TLS record length:" & SPARKNaCl.N32'Image (Rec_Len));
-         Outcome := IO_Error;
-         return;
-      end if;
-
-      Recv_Exact_With_Deadline
-        (Connection.Sock, Deadline, Net_Buf (5 .. 4 + Rec_Len), Outcome, Err);
-      if Outcome = IO_EOF then
-         Err     := To_Unbounded_String ("Truncated TLS record from peer");
-         Outcome := IO_Error;
-         return;
-      elsif Outcome /= IO_OK then
-         return;
-      end if;
-
-      if Connection.Client_Sess /= null then
-         SPARKTLS.Feed_Ciphertext
-           (Connection.Client_Sess.all, Net_Buf (0 .. 4 + Rec_Len), Fed);
-      elsif Connection.Server_Sess /= null then
-         SPARKTLS.Feed_Ciphertext
-           (Connection.Server_Sess.all, Net_Buf (0 .. 4 + Rec_Len), Fed);
-      else
-         Fed := 0;
-      end if;
-
-      if Fed /= 5 + Rec_Len then
-         Err     := To_Unbounded_String ("SPARKTLS input buffer overflow");
-         Outcome := IO_Error;
-         return;
-      end if;
-      Outcome := IO_OK;
-   end Feed_One_TLS_Record;
+   end Feed_Wire_Chunk;
 
    procedure Compact_Plain_Buf (Connection : in out TLS_Connection) is
       Remaining : Natural;
@@ -660,11 +695,17 @@ package body Ada_Modbus.Transport.TLS is
       Err      : Unbounded_String;
    begin
       loop
+         if Clock >= Deadline then
+            Set_Error (Connection, "TLS handshake timeout");
+            Result := Timeout;
+            return;
+         end if;
+
          Active_Advance (Connection, Res);
 
          case Res is
             when SPARKTLS.Has_Output =>
-               Drain_And_Send (Connection, Send_OK, Err);
+               Drain_And_Send (Connection, Deadline, Send_OK, Err);
                if not Send_OK then
                   Set_Error (Connection, To_String (Err));
                   Result := Frame_Error;
@@ -679,7 +720,7 @@ package body Ada_Modbus.Transport.TLS is
                end if;
 
             when SPARKTLS.Need_Input =>
-               Feed_One_TLS_Record (Connection, Deadline, Outcome, Err);
+               Feed_Wire_Chunk (Connection, Deadline, Outcome, Err);
                case Outcome is
                   when IO_OK =>
                      null;
@@ -718,7 +759,7 @@ package body Ada_Modbus.Transport.TLS is
                declare
                   Msg : constant String := Active_Last_Error (Connection);
                begin
-                  Drain_And_Send (Connection, Send_OK, Err);
+                  Drain_And_Send (Connection, Deadline, Send_OK, Err);
                   Set_Error (Connection, "TLS handshake failed: " & Msg);
                   Result := Frame_Error;
                   return;
@@ -772,6 +813,11 @@ package body Ada_Modbus.Transport.TLS is
             end if;
          end if;
 
+         if Clock >= Deadline then
+            Result := Timeout;
+            return;
+         end if;
+
          Active_Advance (Connection, Res);
 
          case Res is
@@ -790,7 +836,7 @@ package body Ada_Modbus.Transport.TLS is
                end if;
 
             when SPARKTLS.Has_Output =>
-               Drain_And_Send (Connection, Send_OK, Err);
+               Drain_And_Send (Connection, Deadline, Send_OK, Err);
                if not Send_OK then
                   Set_Error (Connection, To_String (Err));
                   Result := Frame_Error;
@@ -804,7 +850,7 @@ package body Ada_Modbus.Transport.TLS is
                end if;
 
             when SPARKTLS.Need_Input =>
-               Feed_One_TLS_Record (Connection, Deadline, Outcome, Err);
+               Feed_Wire_Chunk (Connection, Deadline, Outcome, Err);
                case Outcome is
                   when IO_OK =>
                      null;
@@ -836,7 +882,7 @@ package body Ada_Modbus.Transport.TLS is
                declare
                   Msg : constant String := Active_Last_Error (Connection);
                begin
-                  Drain_And_Send (Connection, Send_OK, Err);
+                  Drain_And_Send (Connection, Deadline, Send_OK, Err);
                   Set_Error (Connection, "TLS error: " & Msg);
                   Result := Frame_Error;
                   return;
@@ -848,46 +894,26 @@ package body Ada_Modbus.Transport.TLS is
       end loop;
    end Fill_Plain_Buffer;
 
-   procedure Read_Exact_Plain
+   --  Ensure at least Needed plaintext bytes are buffered without consuming them
+   procedure Ensure_Plain_Bytes
      (Connection : in out TLS_Connection;
-      Dest       : out Byte_Array;
+      Needed     : Natural;
       Deadline   : Time;
       Result     : out Status)
    is
-      Got : Natural := 0;
+      function Available return Natural is
+        (if Connection.Plain_Pos <= Connection.Plain_Len
+         then Connection.Plain_Len - Connection.Plain_Pos + 1
+         else 0);
    begin
-      Dest := [others => 0];
-      while Got < Dest'Length loop
-         declare
-            Avail : constant Natural :=
-              (if Connection.Plain_Pos <= Connection.Plain_Len
-               then Connection.Plain_Len - Connection.Plain_Pos + 1
-               else 0);
-         begin
-            if Avail > 0 then
-               declare
-                  Take : constant Natural := Natural'Min (Avail, Dest'Length - Got);
-               begin
-                  Dest (Dest'First + Got .. Dest'First + Got + Take - 1) :=
-                    Connection.Plain_Buf
-                      (Connection.Plain_Pos .. Connection.Plain_Pos + Take - 1);
-                  Connection.Plain_Pos := Connection.Plain_Pos + Take;
-                  if Connection.Plain_Pos > Connection.Plain_Len then
-                     Connection.Plain_Pos := 1;
-                     Connection.Plain_Len := 0;
-                  end if;
-                  Got := Got + Take;
-               end;
-            else
-               Fill_Plain_Buffer (Connection, Deadline, Result);
-               if Result /= Success then
-                  return;
-               end if;
-            end if;
-         end;
+      while Available < Needed loop
+         Fill_Plain_Buffer (Connection, Deadline, Result);
+         if Result /= Success then
+            return;
+         end if;
       end loop;
       Result := Success;
-   end Read_Exact_Plain;
+   end Ensure_Plain_Bytes;
 
    procedure Connect_TCP
      (Host       : String;
@@ -1057,6 +1083,12 @@ package body Ada_Modbus.Transport.TLS is
       Connection.Server_Mode   := False;
       Connection.Verify_Peer   := Config.Verify_Peer;
 
+      if Port < 1 or else Port > 65535 then
+         Set_Error (Connection, "TLS connect: invalid port");
+         Result := Invalid_Request;
+         return;
+      end if;
+
       if Host'Length = 0 or else Host'Length > SPARKTLS.Max_Hostname_Len then
          Set_Error (Connection, "TLS connect: invalid host length");
          Result := Frame_Error;
@@ -1181,7 +1213,8 @@ package body Ada_Modbus.Transport.TLS is
          then
             begin
                SPARKTLS.Client.Close_Notify (Connection.Client_Sess.all);
-               Drain_And_Send (Connection, Send_OK, Err);  --  adalang-analyzer: ignore Dead_Store -- rationale: best-effort close_notify during disconnect
+               Drain_And_Send
+                 (Connection, Clock + Milliseconds (1000), Send_OK, Err);  --  adalang-analyzer: ignore Dead_Store -- rationale: best-effort close_notify during disconnect
             exception
                when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
             end;
@@ -1190,7 +1223,8 @@ package body Ada_Modbus.Transport.TLS is
          then
             begin
                SPARKTLS.Server.Close_Notify (Connection.Server_Sess.all);
-               Drain_And_Send (Connection, Send_OK, Err);  --  adalang-analyzer: ignore Dead_Store -- rationale: best-effort close_notify during disconnect
+               Drain_And_Send
+                 (Connection, Clock + Milliseconds (1000), Send_OK, Err);  --  adalang-analyzer: ignore Dead_Store -- rationale: best-effort close_notify during disconnect
             exception
                when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
             end;
@@ -1216,7 +1250,6 @@ package body Ada_Modbus.Transport.TLS is
       Result     : out Status)
    is
       Init_OK  : Boolean;
-      Roots_OK : Boolean;
       Load_OK  : Boolean;
       Addr     : GNAT.Sockets.Sock_Addr_Type;
    begin
@@ -1225,11 +1258,25 @@ package body Ada_Modbus.Transport.TLS is
       Connection.Server_Mode   := True;
       Connection.Verify_Peer   := Config.Verify_Peer;
 
+      if Port < 1 or else Port > 65535 then
+         Set_Error (Connection, "TLS listen: invalid port");
+         Result := Invalid_Request;
+         return;
+      end if;
+
       if Length (Config.Certificate_File) = 0
         or else Length (Config.Private_Key_File) = 0
       then
          Set_Error
            (Connection, "TLS listen: certificate and private key files required");
+         Result := Frame_Error;
+         return;
+      end if;
+
+      --  Never fall back to public system root CAs for mTLS client authentication
+      if Config.Verify_Peer and then Length (Config.CA_File) = 0 then
+         Set_Error
+           (Connection, "TLS listen: Verify_Peer requires explicit CA_File");
          Result := Frame_Error;
          return;
       end if;
@@ -1255,27 +1302,16 @@ package body Ada_Modbus.Transport.TLS is
       end if;
 
       if Config.Verify_Peer then
-         if Length (Config.CA_File) > 0 then
-            Connection.Custom_Roots := new SPARKTLS.Trust_Store;
-            Load_CA_Bundle
-              (Connection.Custom_Roots.all, To_String (Config.CA_File), Load_OK);
-            if not Load_OK then
-               Cleanup_Resources (Connection);
-               Set_Error
-                 (Connection,
-                  "TLS listen: failed to load CA file: " & To_String (Config.CA_File));
-               Result := Frame_Error;
-               return;
-            end if;
-         else
-            Ensure_System_Roots (Roots_OK);
-            if not Roots_OK then
-               Cleanup_Resources (Connection);
-               Set_Error
-                 (Connection, "TLS listen: failed to load system root certificates");
-               Result := Frame_Error;
-               return;
-            end if;
+         Connection.Custom_Roots := new SPARKTLS.Trust_Store;
+         Load_CA_Bundle
+           (Connection.Custom_Roots.all, To_String (Config.CA_File), Load_OK);
+         if not Load_OK then
+            Cleanup_Resources (Connection);
+            Set_Error
+              (Connection,
+               "TLS listen: failed to load CA file: " & To_String (Config.CA_File));
+            Result := Frame_Error;
+            return;
          end if;
       end if;
 
@@ -1294,7 +1330,7 @@ package body Ada_Modbus.Transport.TLS is
       GNAT.Sockets.Bind_Socket (Connection.Sock, Addr);
       GNAT.Sockets.Listen_Socket (Connection.Sock, 16);
 
-      Connection.Current_State := Connected;
+      Connection.Current_State := Listening;
       Result := Success;
 
    exception
@@ -1314,17 +1350,23 @@ package body Ada_Modbus.Transport.TLS is
 
    procedure Accept_Connection
      (Server     : TLS_Connection;
-      Client     : out TLS_Connection;
+      Client     : in out TLS_Connection;
       Timeout_Ms : Natural := 0;
       Result     : out Status)
    is
+      use type GNAT.Sockets.Error_Type;
       Peer_Addr    : GNAT.Sockets.Sock_Addr_Type;
       Trust        : SPARKTLS.Trust_Store_Access := null;
       Roots_OK     : Boolean;
       HS_Timeout   : constant Natural :=
         (if Timeout_Ms > 0 then Timeout_Ms else 5000);
       HS_Res       : Status;
+      NB_Req       : GNAT.Sockets.Request_Type :=
+        (Name => GNAT.Sockets.Non_Blocking_IO, Enabled => True);
+      Blk_Req      : GNAT.Sockets.Request_Type :=
+        (Name => GNAT.Sockets.Non_Blocking_IO, Enabled => False);
    begin
+      Disconnect (Client);
       Client.Server_Mode   := True;
       Client.Verify_Peer   := Server.Verify_Peer;
       Client.Current_State := Disconnected;
@@ -1333,7 +1375,7 @@ package body Ada_Modbus.Transport.TLS is
       Client.Plain_Len     := 0;
 
       if not Server.Server_Mode
-        or else Server.Current_State /= Connected
+        or else Server.Current_State /= Listening
         or else Server.Sock = GNAT.Sockets.No_Socket
         or else Server.Own_Identity = null
       then
@@ -1381,9 +1423,30 @@ package body Ada_Modbus.Transport.TLS is
                end if;
                raise;
          end;
-      end if;
 
-      GNAT.Sockets.Accept_Socket (Server.Sock, Client.Sock, Peer_Addr);  --  adalang-analyzer: ignore Dead_Store -- rationale: peer address not needed
+         --  Avoid TOCTOU hang between Check_Selector and Accept_Socket
+         GNAT.Sockets.Control_Socket (Server.Sock, NB_Req);
+         begin
+            GNAT.Sockets.Accept_Socket (Server.Sock, Client.Sock, Peer_Addr);  --  adalang-analyzer: ignore Dead_Store -- rationale: peer address not needed
+         exception
+            when E : GNAT.Sockets.Socket_Error =>
+               GNAT.Sockets.Control_Socket (Server.Sock, Blk_Req);
+               if GNAT.Sockets.Resolve_Exception (E) =
+                 GNAT.Sockets.Resource_Temporarily_Unavailable
+               then
+                  Result := Timeout;
+                  return;
+               end if;
+               raise;
+            when others =>
+               GNAT.Sockets.Control_Socket (Server.Sock, Blk_Req);
+               raise;
+         end;
+         GNAT.Sockets.Control_Socket (Server.Sock, Blk_Req);
+         GNAT.Sockets.Control_Socket (Client.Sock, Blk_Req);
+      else
+         GNAT.Sockets.Accept_Socket (Server.Sock, Client.Sock, Peer_Addr);  --  adalang-analyzer: ignore Dead_Store -- rationale: peer address not needed
+      end if;
 
       declare
          Sock_Timeout : constant Duration := Duration (HS_Timeout) / 1000.0;
@@ -1481,10 +1544,12 @@ package body Ada_Modbus.Transport.TLS is
       Frame      : Byte_Array;
       Result     : out Status)
    is
-      Max_Chunk : constant := 16384;
-      Pos       : Natural := Frame'First;
-      Send_OK   : Boolean;
-      Err       : Unbounded_String;
+      Max_Chunk     : constant := 16384;
+      Send_Deadline : constant Time := Clock + Milliseconds (5000);
+      Pos           : Natural := Frame'First;
+      Stall_Count   : Natural := 0;
+      Send_OK       : Boolean;
+      Err           : Unbounded_String;
    begin
       if Connection.Current_State /= Connected then
          Result := Frame_Error;
@@ -1533,7 +1598,7 @@ package body Ada_Modbus.Transport.TLS is
                return;
             end if;
 
-            Drain_And_Send (Connection, Send_OK, Err);
+            Drain_And_Send (Connection, Send_Deadline, Send_OK, Err);
             if not Send_OK then
                Set_Error (Connection, To_String (Err));
                Result := Frame_Error;
@@ -1541,12 +1606,16 @@ package body Ada_Modbus.Transport.TLS is
             end if;
 
             if Written = 0 then
-               Set_Error (Connection, "TLS Write_Plaintext stalled");
-               Result := Frame_Error;
-               return;
+               Stall_Count := Stall_Count + 1;
+               if Stall_Count > 4 then
+                  Set_Error (Connection, "TLS Write_Plaintext stalled");
+                  Result := Frame_Error;
+                  return;
+               end if;
+            else
+               Stall_Count := 0;
+               Pos := Pos + Natural (Written);
             end if;
-
-            Pos := Pos + Natural (Written);
          end;
       end loop;
 
@@ -1569,11 +1638,10 @@ package body Ada_Modbus.Transport.TLS is
       Timeout_Ms : Natural := 1000;
       Result     : out Status)
    is
-      Deadline    : constant Time := Clock + Milliseconds (Timeout_Ms);
-      Header      : Byte_Array (1 .. 7);
-      MBAP_Len    : Natural;
-      Payload_Len : Natural;
-      IO_Res      : Status;
+      Deadline : constant Time := Clock + Milliseconds (Timeout_Ms);
+      MBAP_Len : Natural;
+      Total    : Natural;
+      IO_Res   : Status;
    begin
       Length := 0;
       Frame  := [others => 0];
@@ -1583,52 +1651,59 @@ package body Ada_Modbus.Transport.TLS is
          return;
       end if;
 
-      if Frame'Length < 7 then
-         Set_Error (Connection, "Receive buffer smaller than MBAP header");
-         Result := Frame_Error;
+      if Frame'Length < 8 then
+         Result := Buffer_Too_Small;
          return;
       end if;
 
-      --  Read 7-byte MBAP header (Transaction ID + Protocol ID + Length + Unit ID)
-      Read_Exact_Plain (Connection, Header, Deadline, IO_Res);
+      --  Ensure full 7-byte MBAP header is buffered without consuming it
+      Ensure_Plain_Bytes (Connection, 7, Deadline, IO_Res);
       if IO_Res /= Success then
          Result := IO_Res;
          return;
       end if;
 
-      --  Extract length from MBAP header (bytes 5-6, big-endian)
-      --  Length field includes Unit ID (1 byte) + PDU
-      MBAP_Len := Natural (Header (5)) * 256 + Natural (Header (6));
-      if MBAP_Len < 1 then
-         Set_Error (Connection, "Invalid MBAP length (< 1)");
+      --  Validate MBAP Protocol ID (bytes 2..3 must be 0x0000)
+      if Connection.Plain_Buf (Connection.Plain_Pos + 2) /= 0
+        or else Connection.Plain_Buf (Connection.Plain_Pos + 3) /= 0
+      then
+         Set_Error (Connection, "Invalid MBAP protocol ID");
          Result := Frame_Error;
          return;
       end if;
 
-      Payload_Len := MBAP_Len - 1;
-      if Payload_Len > 253 or else Payload_Len > Frame'Length - 7 then
-         Set_Error (Connection, "Frame too large");
+      --  Extract length from MBAP header (bytes 4..5, big-endian)
+      MBAP_Len :=
+        Natural (Connection.Plain_Buf (Connection.Plain_Pos + 4)) * 256
+        + Natural (Connection.Plain_Buf (Connection.Plain_Pos + 5));
+      if MBAP_Len < 2 or else MBAP_Len > 254 then
+         Set_Error (Connection, "Invalid MBAP length");
          Result := Frame_Error;
          return;
       end if;
 
-      Frame (Frame'First .. Frame'First + 6) := Header;
-
-      if Payload_Len > 0 then
-         Read_Exact_Plain
-           (Connection,
-            Frame (Frame'First + 7 .. Frame'First + 6 + Payload_Len),
-            Deadline,
-            IO_Res);
-         if IO_Res /= Success then
-            Length := 0;
-            Frame  := [others => 0];
-            Result := IO_Res;
-            return;
-         end if;
+      Total := 6 + MBAP_Len;
+      if Frame'Length < Total then
+         --  Do NOT poison state or consume bytes; caller may retry with larger buffer
+         Result := Buffer_Too_Small;
+         return;
       end if;
 
-      Length := 7 + Payload_Len;
+      Ensure_Plain_Bytes (Connection, Total, Deadline, IO_Res);
+      if IO_Res /= Success then
+         Result := IO_Res;
+         return;
+      end if;
+
+      Frame (Frame'First .. Frame'First + Total - 1) :=
+        Connection.Plain_Buf (Connection.Plain_Pos .. Connection.Plain_Pos + Total - 1);
+      Connection.Plain_Pos := Connection.Plain_Pos + Total;
+      if Connection.Plain_Pos > Connection.Plain_Len then
+         Connection.Plain_Pos := 1;
+         Connection.Plain_Len := 0;
+      end if;
+
+      Length := Total;
       Result := Success;
 
    exception

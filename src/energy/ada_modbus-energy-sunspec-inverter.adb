@@ -54,28 +54,30 @@ is
          Count    => Reg_Count,
          Response => Result);
 
-      if Result = Success and then Reg_Count >= 16 then
-         --  Offsets relative to our read (started at Reg_AC_Current = 2)
-         --  Values(0) = AC Current total
-         --  Values(4) = Current SF
-         --  Values(8) = Voltage AN (single phase)
-         --  Values(11) = Voltage SF
-         --  Values(12) = AC Power
-         --  Values(13) = Power SF
-         --  Values(14) = Frequency
-         --  Values(15) = Frequency SF
-
-         declare
-            I_SF : constant Scale_Factor := To_Scale_Factor (Values (4));
-            V_SF : constant Scale_Factor := To_Scale_Factor (Values (11));
-            P_SF : constant Scale_Factor := To_Scale_Factor (Values (13));
-            F_SF : constant Scale_Factor := To_Scale_Factor (Values (15));
-         begin
-            Current_A    := Apply_Scale (Values (0), I_SF);
-            Voltage_V    := Apply_Scale (Values (8), V_SF);  --  Voltage AN
-            Power_W      := Apply_Scale (Values (12), P_SF);
-            Frequency_Hz := Apply_Scale (Values (14), F_SF);
-         end;
+      if Result = Success then
+         if Reg_Count >= 16 then
+            declare
+               I_SF : constant Scale_Factor := To_Scale_Factor (Values (4));
+               V_SF : constant Scale_Factor := To_Scale_Factor (Values (11));
+               P_SF : constant Scale_Factor := To_Scale_Factor (Values (13));
+               F_SF : constant Scale_Factor := To_Scale_Factor (Values (15));
+            begin
+               if Is_Implemented (Values (0)) then
+                  Current_A := Apply_Scale (Values (0), I_SF);
+               end if;
+               if Is_Implemented (Values (8)) then
+                  Voltage_V := Apply_Scale (Values (8), V_SF);
+               end if;
+               if Is_Implemented_Int16 (Values (12)) then
+                  Power_W := Apply_Scale_Signed (Values (12), P_SF);
+               end if;
+               if Is_Implemented (Values (14)) then
+                  Frequency_Hz := Apply_Scale (Values (14), F_SF);
+               end if;
+            end;
+         else
+            Result := Invalid_Response;
+         end if;
       end if;
    end Decode_AC_Measurements_Response;
 
@@ -124,19 +126,26 @@ is
          Count    => Reg_Count,
          Response => Result);
 
-      if Result = Success and then Reg_Count >= 6 then
-         --  Values(0) = DC Current, Values(1) = Current SF
-         --  Values(2) = DC Voltage, Values(3) = Voltage SF
-         --  Values(4) = DC Power, Values(5) = Power SF
-         declare
-            I_SF : constant Scale_Factor := To_Scale_Factor (Values (1));
-            V_SF : constant Scale_Factor := To_Scale_Factor (Values (3));
-            P_SF : constant Scale_Factor := To_Scale_Factor (Values (5));
-         begin
-            Current_A := Apply_Scale (Values (0), I_SF);
-            Voltage_V := Apply_Scale (Values (2), V_SF);
-            Power_W   := Apply_Scale (Values (4), P_SF);
-         end;
+      if Result = Success then
+         if Reg_Count >= 6 then
+            declare
+               I_SF : constant Scale_Factor := To_Scale_Factor (Values (1));
+               V_SF : constant Scale_Factor := To_Scale_Factor (Values (3));
+               P_SF : constant Scale_Factor := To_Scale_Factor (Values (5));
+            begin
+               if Is_Implemented (Values (0)) then
+                  Current_A := Apply_Scale (Values (0), I_SF);
+               end if;
+               if Is_Implemented (Values (2)) then
+                  Voltage_V := Apply_Scale (Values (2), V_SF);
+               end if;
+               if Is_Implemented_Int16 (Values (4)) then
+                  Power_W := Apply_Scale_Signed (Values (4), P_SF);
+               end if;
+            end;
+         else
+            Result := Invalid_Response;
+         end if;
       end if;
    end Decode_DC_Measurements_Response;
 
@@ -181,22 +190,25 @@ is
          Count    => Reg_Count,
          Response => Result);
 
-      if Result = Success and then Reg_Count >= 3 then
-         --  32-bit value in registers 0-1 (big-endian)
-         --  Combine words first, then scale to avoid float overflow
-         declare
-            use type Interfaces.Unsigned_32;
-            High_Word : constant Interfaces.Unsigned_32 :=
-              Interfaces.Unsigned_32 (Values (0));
-            Low_Word  : constant Interfaces.Unsigned_32 :=
-              Interfaces.Unsigned_32 (Values (1));
-            Raw_Value : constant Interfaces.Unsigned_32 :=
-              Interfaces.Shift_Left (High_Word, 16) or Low_Word;
-            SF : constant Scale_Factor := To_Scale_Factor (Values (2));
-         begin
-            --  Convert to float then scale - Apply_Scale uses lookup table
-            Energy_Wh := Float (Raw_Value) * Scale_Multipliers (SF);
-         end;
+      if Result = Success then
+         if Reg_Count >= 3 then
+            declare
+               use type Interfaces.Unsigned_32;
+               High_Word : constant Interfaces.Unsigned_32 :=
+                 Interfaces.Unsigned_32 (Values (0));
+               Low_Word  : constant Interfaces.Unsigned_32 :=
+                 Interfaces.Unsigned_32 (Values (1));
+               Raw_Value : constant Interfaces.Unsigned_32 :=
+                 Interfaces.Shift_Left (High_Word, 16) or Low_Word;
+               SF        : constant Scale_Factor := To_Scale_Factor (Values (2));
+            begin
+               if Raw_Value /= 0 and then Raw_Value /= 16#FFFF_FFFF# then
+                  Energy_Wh := Float (Raw_Value) * Scale_Multipliers (SF);
+               end if;
+            end;
+         else
+            Result := Invalid_Response;
+         end if;
       end if;
    end Decode_Energy_Response;
 
@@ -241,18 +253,22 @@ is
          Count    => Reg_Count,
          Response => Result);
 
-      if Result = Success and then Reg_Count >= 1 then
-         case Values (0) is
-            when 1 => State := Off;
-            when 2 => State := Sleeping;
-            when 3 => State := Starting;
-            when 4 => State := Running;
-            when 5 => State := Throttled;
-            when 6 => State := Shutting_Down;
-            when 7 => State := Fault;
-            when 8 => State := Standby;
-            when others => State := Off;
-         end case;
+      if Result = Success then
+         if Reg_Count >= 1 then
+            case Values (0) is
+               when 1 => State := Off;
+               when 2 => State := Sleeping;
+               when 3 => State := Starting;
+               when 4 => State := Running;
+               when 5 => State := Throttled;
+               when 6 => State := Shutting_Down;
+               when 7 => State := Fault;
+               when 8 => State := Standby;
+               when others => State := Off;
+            end case;
+         else
+            Result := Invalid_Response;
+         end if;
       end if;
    end Decode_State_Response;
 
@@ -272,7 +288,11 @@ is
       Header.DCA_SF := To_Scale_Factor (Regs (Regs'First));
       Header.DCV_SF := To_Scale_Factor (Regs (Regs'First + 1));
       Header.DCW_SF := To_Scale_Factor (Regs (Regs'First + 2));
-      Header.Num_Modules := Natural (Regs (Regs'First + 6));
+      if Is_Implemented (Regs (Regs'First + 6)) then
+         Header.Num_Modules := Natural (Regs (Regs'First + 6));
+      else
+         Header.Num_Modules := 0;
+      end if;
    end Decode_MPPT_Header;
 
    ------------------------

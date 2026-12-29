@@ -103,6 +103,7 @@ is
       Battery_Alkaline,
       Battery_ReZn,
       Battery_NaS,
+      Battery_Flow,
       Battery_Other);
 
    --  Battery states

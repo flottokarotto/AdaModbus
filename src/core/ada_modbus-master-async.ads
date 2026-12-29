@@ -213,6 +213,7 @@ private
       Slave            : Unit_Id := 0;
       Start_Time_Ms    : Interfaces.Unsigned_32 := 0;
       Timeout_Ms       : Natural := 0;
+      Transaction_Id   : Protocol.TCP.Transaction_Id := 0;
       --  Callbacks (only one is used per request)
       On_Registers     : Read_Registers_Callback := null;
       On_Bits          : Read_Bits_Callback := null;
@@ -223,8 +224,8 @@ private
 
    type Pending_Array is array (Request_Handle) of Pending_Request;
 
-   --  Receive buffer for responses
-   subtype Receive_Buffer is Byte_Array (0 .. 259);
+   --  Receive buffer for responses (large enough for ASCII Max_Frame_Size = 513)
+   subtype Receive_Buffer is Byte_Array (0 .. 512);
 
    --  Async context
    type Async_Context is record

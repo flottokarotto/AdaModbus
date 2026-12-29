@@ -105,7 +105,7 @@ package body Test_Delta_Charger is
       Assert (Buffer (9) = 16#F8#, "Low word low byte");
    end Test_Encode_Set_Power_Limit;
 
-   --  Test: Set Suspend Request encoding
+   --  Test: Set Suspend Request encoding (FC 16)
    procedure Test_Encode_Set_Suspend (T : in Out Test_Case'Class);
    procedure Test_Encode_Set_Suspend (T : in Out Test_Case'Class) is
       pragma Unreferenced (T);
@@ -115,21 +115,24 @@ package body Test_Delta_Charger is
       --  Suspend charging
       Encode_Set_Suspend_Request (Suspend => True, Buffer => Buffer, Length => Length);
 
-      Assert (Length = 5, "Request length should be 5");
-      Assert (Buffer (0) = 16#06#, "FC should be Write Single Register (0x06)");
+      Assert (Length = 8, "Request length should be 8");
+      Assert (Buffer (0) = 16#10#, "FC should be Write Multiple Registers (0x10)");
       --  Address 1602 = 0x0642
       Assert (Buffer (1) = 16#06#, "Address high byte should be 0x06");
       Assert (Buffer (2) = 16#42#, "Address low byte should be 0x42");
+      --  Quantity = 1, byte count = 2
+      Assert (Buffer (3) = 16#00# and Buffer (4) = 16#01#, "Quantity should be 1");
+      Assert (Buffer (5) = 16#02#, "Byte count should be 2");
       --  Value = 1 (suspended)
-      Assert (Buffer (3) = 16#00#, "Value high should be 0x00");
-      Assert (Buffer (4) = 16#01#, "Value low should be 0x01");
+      Assert (Buffer (6) = 16#00#, "Value high should be 0x00");
+      Assert (Buffer (7) = 16#01#, "Value low should be 0x01");
 
       --  Resume charging
       Encode_Set_Suspend_Request (Suspend => False, Buffer => Buffer, Length => Length);
-      Assert (Buffer (4) = 16#00#, "Value low should be 0x00 for resume");
+      Assert (Buffer (7) = 16#00#, "Value low should be 0x00 for resume");
    end Test_Encode_Set_Suspend;
 
-   --  Test: Set Communication Timeout Request encoding
+   --  Test: Set Communication Timeout Request encoding (FC 16)
    procedure Test_Encode_Set_Comm_Timeout (T : in Out Test_Case'Class);
    procedure Test_Encode_Set_Comm_Timeout (T : in Out Test_Case'Class) is
       pragma Unreferenced (T);
@@ -138,17 +141,19 @@ package body Test_Delta_Charger is
    begin
       Encode_Set_Comm_Timeout_Request (Timeout_Seconds => 60, Buffer => Buffer, Length => Length);
 
-      Assert (Length = 5, "Request length should be 5");
-      Assert (Buffer (0) = 16#06#, "FC should be Write Single Register (0x06)");
+      Assert (Length = 8, "Request length should be 8");
+      Assert (Buffer (0) = 16#10#, "FC should be Write Multiple Registers (0x10)");
       --  Address 202 = 0x00CA
       Assert (Buffer (1) = 16#00#, "Address high byte should be 0x00");
       Assert (Buffer (2) = 16#CA#, "Address low byte should be 0xCA");
+      Assert (Buffer (3) = 16#00# and Buffer (4) = 16#01#, "Quantity should be 1");
+      Assert (Buffer (5) = 16#02#, "Byte count should be 2");
       --  Value = 60
-      Assert (Buffer (3) = 16#00#, "Value high should be 0x00");
-      Assert (Buffer (4) = 16#3C#, "Value low should be 0x3C (60)");
+      Assert (Buffer (6) = 16#00#, "Value high should be 0x00");
+      Assert (Buffer (7) = 16#3C#, "Value low should be 0x3C (60)");
    end Test_Encode_Set_Comm_Timeout;
 
-   --  Test: Set Communication Timeout Enabled Request encoding
+   --  Test: Set Communication Timeout Enabled Request encoding (FC 16)
    procedure Test_Encode_Set_Comm_Timeout_Enabled (T : in Out Test_Case'Class);
    procedure Test_Encode_Set_Comm_Timeout_Enabled (T : in Out Test_Case'Class) is
       pragma Unreferenced (T);
@@ -157,14 +162,16 @@ package body Test_Delta_Charger is
    begin
       Encode_Set_Comm_Timeout_Enabled_Request (Enabled => True, Buffer => Buffer, Length => Length);
 
-      Assert (Length = 5, "Request length should be 5");
-      Assert (Buffer (0) = 16#06#, "FC should be Write Single Register (0x06)");
+      Assert (Length = 8, "Request length should be 8");
+      Assert (Buffer (0) = 16#10#, "FC should be Write Multiple Registers (0x10)");
       --  Address 201 = 0x00C9
       Assert (Buffer (1) = 16#00#, "Address high byte should be 0x00");
       Assert (Buffer (2) = 16#C9#, "Address low byte should be 0xC9");
+      Assert (Buffer (3) = 16#00# and Buffer (4) = 16#01#, "Quantity should be 1");
+      Assert (Buffer (5) = 16#02#, "Byte count should be 2");
       --  Value = 1 (enabled)
-      Assert (Buffer (3) = 16#00#, "Value high should be 0x00");
-      Assert (Buffer (4) = 16#01#, "Value low should be 0x01");
+      Assert (Buffer (6) = 16#00#, "Value high should be 0x00");
+      Assert (Buffer (7) = 16#01#, "Value low should be 0x01");
    end Test_Encode_Set_Comm_Timeout_Enabled;
 
    ---------------------------------------------------------------------------
@@ -185,8 +192,8 @@ package body Test_Delta_Charger is
 
       --  Offset 0 (EVSE State): 4 = Charging
       Buffer (2) := 16#00#; Buffer (3) := 16#04#;
-      --  Offset 1 (Charge State): 7 = Charging L123
-      Buffer (4) := 16#00#; Buffer (5) := 16#07#;
+      --  Offset 1 (Charge State): 3 = Charging
+      Buffer (4) := 16#00#; Buffer (5) := 16#03#;
       --  Offset 2 (unused): 0
       Buffer (6) := 16#00#; Buffer (7) := 16#00#;
       --  Offset 3-4 (Voltage FLOAT32 raw): 0x4364 0x0000 (approx 228V)
@@ -223,8 +230,8 @@ package body Test_Delta_Charger is
          Result => Result);
 
       Assert (Result = Success, "Decode should succeed");
-      Assert (Status.State = Charging, "EVSE State should be Charging");
-      Assert (Status.Charge = Charging_L123, "Charge State should be Charging_L123");
+      Assert (Status.State = Ada_Modbus.Energy.Delta_Charger.Charging, "EVSE State should be Charging");
+      Assert (Status.Charge = Ada_Modbus.Energy.Delta_Charger.Charging, "Charge State should be Charging");
       Assert (Status.Power_W = 7500, "Power should be 7500W");
       Assert (Status.SOC_Percent_x10 = 850, "SOC should be 850 (85.0%)");
       Assert (Status.Charging_Time_S = 3600, "Charging time should be 3600s");
@@ -354,15 +361,33 @@ package body Test_Delta_Charger is
    procedure Test_To_Charge_State (T : in Out Test_Case'Class) is
       pragma Unreferenced (T);
    begin
-      Assert (To_Charge_State (0) = Not_Charging, "0 = Not_Charging");
-      Assert (To_Charge_State (1) = Charging_L1, "1 = Charging_L1");
-      Assert (To_Charge_State (2) = Charging_L2, "2 = Charging_L2");
-      Assert (To_Charge_State (3) = Charging_L3, "3 = Charging_L3");
-      Assert (To_Charge_State (4) = Charging_L12, "4 = Charging_L12");
-      Assert (To_Charge_State (5) = Charging_L23, "5 = Charging_L23");
-      Assert (To_Charge_State (6) = Charging_L13, "6 = Charging_L13");
-      Assert (To_Charge_State (7) = Charging_L123, "7 = Charging_L123");
-      Assert (To_Charge_State (99) = Not_Charging, "Unknown = Not_Charging");
+      Assert (To_Charge_State (0) = Not_Started, "0 = Not_Started");
+      Assert (To_Charge_State (1) = Waiting_For_Release, "1 = Waiting_For_Release");
+      Assert (To_Charge_State (2) = Starting, "2 = Starting");
+      Assert (To_Charge_State (3) = Ada_Modbus.Energy.Delta_Charger.Charging, "3 = Charging");
+      Assert (To_Charge_State (4) = Suspended, "4 = Suspended");
+      Assert (To_Charge_State (5) = Completed, "5 = Completed");
+      Assert (To_Charge_State (6) = Completed_By_User, "6 = Completed_By_User");
+      Assert (To_Charge_State (7) = Ended_With_Error, "7 = Ended_With_Error");
+      Assert (To_Charge_State (99) = Not_Started, "Unknown = Not_Started");
+
+      declare
+         Short  : PDU_Buffer := [others => 0];
+         St     : EVSE_Status;
+         Info   : Charger_Info;
+         Comm   : Comm_Settings;
+         Res    : Ada_Modbus.Status;
+      begin
+         Short (0) := 16#04#;
+         Short (1) := 2;
+         Decode_EVSE_Status_Response (Short, 4, St, Res);
+         Assert (Res = Invalid_Response, "Short EVSE status -> Invalid_Response");
+         Decode_Charger_Info_Response (Short, 4, Info, Res);
+         Assert (Res = Invalid_Response, "Short charger info -> Invalid_Response");
+         Short (0) := 16#03#;
+         Decode_Comm_Settings_Response (Short, 4, Comm, Res);
+         Assert (Res = Invalid_Response, "Short comm settings -> Invalid_Response");
+      end;
    end Test_To_Charge_State;
 
    ---------------------------------------------------------------------------

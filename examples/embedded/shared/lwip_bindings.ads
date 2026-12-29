@@ -17,7 +17,7 @@ package LwIP_Bindings is
    --  Error Codes      --
    -----------------------
 
-   type Err_T is new Interfaces.C.int;
+   type Err_T is new Interfaces.C.signed_char;
 
    ERR_OK      : constant Err_T := 0;
    ERR_MEM     : constant Err_T := -1;
@@ -214,13 +214,13 @@ private
    type Netif_T is record
       Data : Netif_Data;
    end record
-     with Convention => C;
+     with Convention => C, Alignment => 8;
 
    type TCP_PCB_Data is array (1 .. 512) of Unsigned_8;
    type TCP_PCB_T is record
       Data : TCP_PCB_Data;
    end record
-     with Convention => C;
+     with Convention => C, Alignment => 8;
 
    type Pbuf_Data is array (1 .. 32) of Unsigned_8;
    type Pbuf_T is record

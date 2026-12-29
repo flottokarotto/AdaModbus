@@ -108,13 +108,15 @@ package body Ada_Modbus.Master.Async is
    --------------------------------
 
    function Send_Request
-     (Ctx     : in out Async_Context;
-      Slave   : Unit_Id;
-      Request : Protocol.PDU_Buffer;
-      Req_Len : Natural) return Boolean
+     (Ctx      : in out Async_Context;
+      Slave    : Unit_Id;
+      Request  : Protocol.PDU_Buffer;
+      Req_Len  : Natural;
+      Trans_Id : out Protocol.TCP.Transaction_Id) return Boolean
    is
       Bytes_Sent : Natural;
    begin
+      Trans_Id := 0;
       case Ctx.Master.Config.Mode is
          when RTU =>
             declare
@@ -142,8 +144,9 @@ package body Ada_Modbus.Master.Async is
                ADU_Len : Natural;
             begin
                Ctx.Master.Transaction_Id := Ctx.Master.Transaction_Id + 1;
+               Trans_Id := Ctx.Master.Transaction_Id;
                Protocol.TCP.Build_Frame
-                 (ADU, ADU_Len, Ctx.Master.Transaction_Id, Slave, Request, Req_Len);
+                 (ADU, ADU_Len, Trans_Id, Slave, Request, Req_Len);
                Bytes_Sent := Send (Ctx.Master.Transport, ADU (0 .. ADU_Len - 1));
                return Bytes_Sent = ADU_Len;
             end;
@@ -163,12 +166,17 @@ package body Ada_Modbus.Master.Async is
       Handle        : out Request_Handle;
       Timeout_Ms    : Natural := 0) return Boolean
    is
-      Request : Protocol.PDU_Buffer;
-      Req_Len : Natural;
+      Request  : Protocol.PDU_Buffer;
+      Req_Len  : Natural;
+      Trans_Id : Protocol.TCP.Transaction_Id;
       Actual_Timeout : constant Natural :=
         (if Timeout_Ms > 0 then Timeout_Ms else Ctx.Master.Config.Default_Timeout);
    begin
       Handle := Request_Handle'First;
+
+      if Ctx.Master.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return False;
+      end if;
 
       if not Has_Free_Slot (Ctx) then
          return False;
@@ -181,21 +189,22 @@ package body Ada_Modbus.Master.Async is
         (Request, Req_Len, FC_Read_Holding_Registers, Start_Address, Quantity);
 
       --  Send request
-      if not Send_Request (Ctx, Slave, Request, Req_Len) then
+      if not Send_Request (Ctx, Slave, Request, Req_Len, Trans_Id) then
          return False;
       end if;
 
       --  Store pending state
       Ctx.Pending (Handle) := (
-         State         => Awaiting_Response,
-         Req_Type      => Read_Holding_Regs,
-         Slave         => Slave,
-         Start_Time_Ms => Get_Tick_Ms,
-         Timeout_Ms    => Actual_Timeout,
-         On_Registers  => On_Response,
-         On_Bits       => null,
-         On_Write      => null,
-         Expected_Qty  => Natural (Quantity)
+         State          => Awaiting_Response,
+         Req_Type       => Read_Holding_Regs,
+         Slave          => Slave,
+         Start_Time_Ms  => Get_Tick_Ms,
+         Timeout_Ms     => Actual_Timeout,
+         Transaction_Id => Trans_Id,
+         On_Registers   => On_Response,
+         On_Bits        => null,
+         On_Write       => null,
+         Expected_Qty   => Natural (Quantity)
       );
 
       return True;
@@ -214,12 +223,17 @@ package body Ada_Modbus.Master.Async is
       Handle        : out Request_Handle;
       Timeout_Ms    : Natural := 0) return Boolean
    is
-      Request : Protocol.PDU_Buffer;
-      Req_Len : Natural;
+      Request  : Protocol.PDU_Buffer;
+      Req_Len  : Natural;
+      Trans_Id : Protocol.TCP.Transaction_Id;
       Actual_Timeout : constant Natural :=
         (if Timeout_Ms > 0 then Timeout_Ms else Ctx.Master.Config.Default_Timeout);
    begin
       Handle := Request_Handle'First;
+
+      if Ctx.Master.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return False;
+      end if;
 
       if not Has_Free_Slot (Ctx) then
          return False;
@@ -230,20 +244,21 @@ package body Ada_Modbus.Master.Async is
       Protocol.Encode_Read_Registers_Request
         (Request, Req_Len, FC_Read_Input_Registers, Start_Address, Quantity);
 
-      if not Send_Request (Ctx, Slave, Request, Req_Len) then
+      if not Send_Request (Ctx, Slave, Request, Req_Len, Trans_Id) then
          return False;
       end if;
 
       Ctx.Pending (Handle) := (
-         State         => Awaiting_Response,
-         Req_Type      => Read_Input_Regs,
-         Slave         => Slave,
-         Start_Time_Ms => Get_Tick_Ms,
-         Timeout_Ms    => Actual_Timeout,
-         On_Registers  => On_Response,
-         On_Bits       => null,
-         On_Write      => null,
-         Expected_Qty  => Natural (Quantity)
+         State          => Awaiting_Response,
+         Req_Type       => Read_Input_Regs,
+         Slave          => Slave,
+         Start_Time_Ms  => Get_Tick_Ms,
+         Timeout_Ms     => Actual_Timeout,
+         Transaction_Id => Trans_Id,
+         On_Registers   => On_Response,
+         On_Bits        => null,
+         On_Write       => null,
+         Expected_Qty   => Natural (Quantity)
       );
 
       return True;
@@ -262,12 +277,17 @@ package body Ada_Modbus.Master.Async is
       Handle        : out Request_Handle;
       Timeout_Ms    : Natural := 0) return Boolean
    is
-      Request : Protocol.PDU_Buffer;
-      Req_Len : Natural;
+      Request  : Protocol.PDU_Buffer;
+      Req_Len  : Natural;
+      Trans_Id : Protocol.TCP.Transaction_Id;
       Actual_Timeout : constant Natural :=
         (if Timeout_Ms > 0 then Timeout_Ms else Ctx.Master.Config.Default_Timeout);
    begin
       Handle := Request_Handle'First;
+
+      if Ctx.Master.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return False;
+      end if;
 
       if not Has_Free_Slot (Ctx) then
          return False;
@@ -278,20 +298,21 @@ package body Ada_Modbus.Master.Async is
       Protocol.Encode_Read_Bits_Request
         (Request, Req_Len, FC_Read_Coils, Start_Address, Quantity);
 
-      if not Send_Request (Ctx, Slave, Request, Req_Len) then
+      if not Send_Request (Ctx, Slave, Request, Req_Len, Trans_Id) then
          return False;
       end if;
 
       Ctx.Pending (Handle) := (
-         State         => Awaiting_Response,
-         Req_Type      => Read_Coils_Type,
-         Slave         => Slave,
-         Start_Time_Ms => Get_Tick_Ms,
-         Timeout_Ms    => Actual_Timeout,
-         On_Registers  => null,
-         On_Bits       => On_Response,
-         On_Write      => null,
-         Expected_Qty  => Natural (Quantity)
+         State          => Awaiting_Response,
+         Req_Type       => Read_Coils_Type,
+         Slave          => Slave,
+         Start_Time_Ms  => Get_Tick_Ms,
+         Timeout_Ms     => Actual_Timeout,
+         Transaction_Id => Trans_Id,
+         On_Registers   => null,
+         On_Bits        => On_Response,
+         On_Write       => null,
+         Expected_Qty   => Natural (Quantity)
       );
 
       return True;
@@ -310,12 +331,17 @@ package body Ada_Modbus.Master.Async is
       Handle        : out Request_Handle;
       Timeout_Ms    : Natural := 0) return Boolean
    is
-      Request : Protocol.PDU_Buffer;
-      Req_Len : Natural;
+      Request  : Protocol.PDU_Buffer;
+      Req_Len  : Natural;
+      Trans_Id : Protocol.TCP.Transaction_Id;
       Actual_Timeout : constant Natural :=
         (if Timeout_Ms > 0 then Timeout_Ms else Ctx.Master.Config.Default_Timeout);
    begin
       Handle := Request_Handle'First;
+
+      if Ctx.Master.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         return False;
+      end if;
 
       if not Has_Free_Slot (Ctx) then
          return False;
@@ -326,20 +352,21 @@ package body Ada_Modbus.Master.Async is
       Protocol.Encode_Read_Bits_Request
         (Request, Req_Len, FC_Read_Discrete_Inputs, Start_Address, Quantity);
 
-      if not Send_Request (Ctx, Slave, Request, Req_Len) then
+      if not Send_Request (Ctx, Slave, Request, Req_Len, Trans_Id) then
          return False;
       end if;
 
       Ctx.Pending (Handle) := (
-         State         => Awaiting_Response,
-         Req_Type      => Read_Discrete_Type,
-         Slave         => Slave,
-         Start_Time_Ms => Get_Tick_Ms,
-         Timeout_Ms    => Actual_Timeout,
-         On_Registers  => null,
-         On_Bits       => On_Response,
-         On_Write      => null,
-         Expected_Qty  => Natural (Quantity)
+         State          => Awaiting_Response,
+         Req_Type       => Read_Discrete_Type,
+         Slave          => Slave,
+         Start_Time_Ms  => Get_Tick_Ms,
+         Timeout_Ms     => Actual_Timeout,
+         Transaction_Id => Trans_Id,
+         On_Registers   => null,
+         On_Bits        => On_Response,
+         On_Write       => null,
+         Expected_Qty   => Natural (Quantity)
       );
 
       return True;
@@ -358,8 +385,9 @@ package body Ada_Modbus.Master.Async is
       Handle     : out Request_Handle;
       Timeout_Ms : Natural := 0) return Boolean
    is
-      Request : Protocol.PDU_Buffer;
-      Req_Len : Natural;
+      Request  : Protocol.PDU_Buffer;
+      Req_Len  : Natural;
+      Trans_Id : Protocol.TCP.Transaction_Id;
       Actual_Timeout : constant Natural :=
         (if Timeout_Ms > 0 then Timeout_Ms else Ctx.Master.Config.Default_Timeout);
    begin
@@ -373,20 +401,29 @@ package body Ada_Modbus.Master.Async is
 
       Protocol.Encode_Write_Single_Coil_Request (Request, Req_Len, Address, Value);
 
-      if not Send_Request (Ctx, Slave, Request, Req_Len) then
+      if not Send_Request (Ctx, Slave, Request, Req_Len, Trans_Id) then
          return False;
       end if;
 
+      --  RTU/ASCII broadcast expects no response; complete immediately.
+      if Ctx.Master.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         if On_Response /= null then
+            On_Response (Handle, Response_Success, Slave, 0);
+         end if;
+         return True;
+      end if;
+
       Ctx.Pending (Handle) := (
-         State         => Awaiting_Response,
-         Req_Type      => Write_Single_Coil_Type,
-         Slave         => Slave,
-         Start_Time_Ms => Get_Tick_Ms,
-         Timeout_Ms    => Actual_Timeout,
-         On_Registers  => null,
-         On_Bits       => null,
-         On_Write      => On_Response,
-         Expected_Qty  => 0
+         State          => Awaiting_Response,
+         Req_Type       => Write_Single_Coil_Type,
+         Slave          => Slave,
+         Start_Time_Ms  => Get_Tick_Ms,
+         Timeout_Ms     => Actual_Timeout,
+         Transaction_Id => Trans_Id,
+         On_Registers   => null,
+         On_Bits        => null,
+         On_Write       => On_Response,
+         Expected_Qty   => 0
       );
 
       return True;
@@ -405,8 +442,9 @@ package body Ada_Modbus.Master.Async is
       Handle     : out Request_Handle;
       Timeout_Ms : Natural := 0) return Boolean
    is
-      Request : Protocol.PDU_Buffer;
-      Req_Len : Natural;
+      Request  : Protocol.PDU_Buffer;
+      Req_Len  : Natural;
+      Trans_Id : Protocol.TCP.Transaction_Id;
       Actual_Timeout : constant Natural :=
         (if Timeout_Ms > 0 then Timeout_Ms else Ctx.Master.Config.Default_Timeout);
    begin
@@ -420,20 +458,28 @@ package body Ada_Modbus.Master.Async is
 
       Protocol.Encode_Write_Single_Register_Request (Request, Req_Len, Address, Value);
 
-      if not Send_Request (Ctx, Slave, Request, Req_Len) then
+      if not Send_Request (Ctx, Slave, Request, Req_Len, Trans_Id) then
          return False;
       end if;
 
+      if Ctx.Master.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         if On_Response /= null then
+            On_Response (Handle, Response_Success, Slave, 0);
+         end if;
+         return True;
+      end if;
+
       Ctx.Pending (Handle) := (
-         State         => Awaiting_Response,
-         Req_Type      => Write_Single_Reg,
-         Slave         => Slave,
-         Start_Time_Ms => Get_Tick_Ms,
-         Timeout_Ms    => Actual_Timeout,
-         On_Registers  => null,
-         On_Bits       => null,
-         On_Write      => On_Response,
-         Expected_Qty  => 0
+         State          => Awaiting_Response,
+         Req_Type       => Write_Single_Reg,
+         Slave          => Slave,
+         Start_Time_Ms  => Get_Tick_Ms,
+         Timeout_Ms     => Actual_Timeout,
+         Transaction_Id => Trans_Id,
+         On_Registers   => null,
+         On_Bits        => null,
+         On_Write       => On_Response,
+         Expected_Qty   => 0
       );
 
       return True;
@@ -452,12 +498,17 @@ package body Ada_Modbus.Master.Async is
       Handle        : out Request_Handle;
       Timeout_Ms    : Natural := 0) return Boolean
    is
-      Request : Protocol.PDU_Buffer;
-      Req_Len : Natural;
+      Request  : Protocol.PDU_Buffer;
+      Req_Len  : Natural;
+      Trans_Id : Protocol.TCP.Transaction_Id;
       Actual_Timeout : constant Natural :=
         (if Timeout_Ms > 0 then Timeout_Ms else Ctx.Master.Config.Default_Timeout);
    begin
       Handle := Request_Handle'First;
+
+      if Values'Length not in 1 .. 1968 then
+         return False;
+      end if;
 
       if not Has_Free_Slot (Ctx) then
          return False;
@@ -467,20 +518,28 @@ package body Ada_Modbus.Master.Async is
 
       Protocol.Encode_Write_Multiple_Coils_Request (Request, Req_Len, Start_Address, Values);
 
-      if not Send_Request (Ctx, Slave, Request, Req_Len) then
+      if not Send_Request (Ctx, Slave, Request, Req_Len, Trans_Id) then
          return False;
       end if;
 
+      if Ctx.Master.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         if On_Response /= null then
+            On_Response (Handle, Response_Success, Slave, 0);
+         end if;
+         return True;
+      end if;
+
       Ctx.Pending (Handle) := (
-         State         => Awaiting_Response,
-         Req_Type      => Write_Multi_Coils,
-         Slave         => Slave,
-         Start_Time_Ms => Get_Tick_Ms,
-         Timeout_Ms    => Actual_Timeout,
-         On_Registers  => null,
-         On_Bits       => null,
-         On_Write      => On_Response,
-         Expected_Qty  => Values'Length
+         State          => Awaiting_Response,
+         Req_Type       => Write_Multi_Coils,
+         Slave          => Slave,
+         Start_Time_Ms  => Get_Tick_Ms,
+         Timeout_Ms     => Actual_Timeout,
+         Transaction_Id => Trans_Id,
+         On_Registers   => null,
+         On_Bits        => null,
+         On_Write       => On_Response,
+         Expected_Qty   => Values'Length
       );
 
       return True;
@@ -499,12 +558,17 @@ package body Ada_Modbus.Master.Async is
       Handle        : out Request_Handle;
       Timeout_Ms    : Natural := 0) return Boolean
    is
-      Request : Protocol.PDU_Buffer;
-      Req_Len : Natural;
+      Request  : Protocol.PDU_Buffer;
+      Req_Len  : Natural;
+      Trans_Id : Protocol.TCP.Transaction_Id;
       Actual_Timeout : constant Natural :=
         (if Timeout_Ms > 0 then Timeout_Ms else Ctx.Master.Config.Default_Timeout);
    begin
       Handle := Request_Handle'First;
+
+      if Values'Length not in 1 .. 123 then
+         return False;
+      end if;
 
       if not Has_Free_Slot (Ctx) then
          return False;
@@ -515,20 +579,28 @@ package body Ada_Modbus.Master.Async is
       Protocol.Encode_Write_Multiple_Registers_Request
         (Request, Req_Len, Start_Address, Values);
 
-      if not Send_Request (Ctx, Slave, Request, Req_Len) then
+      if not Send_Request (Ctx, Slave, Request, Req_Len, Trans_Id) then
          return False;
       end if;
 
+      if Ctx.Master.Config.Mode /= TCP and then Slave = Broadcast_Address then
+         if On_Response /= null then
+            On_Response (Handle, Response_Success, Slave, 0);
+         end if;
+         return True;
+      end if;
+
       Ctx.Pending (Handle) := (
-         State         => Awaiting_Response,
-         Req_Type      => Write_Multi_Regs,
-         Slave         => Slave,
-         Start_Time_Ms => Get_Tick_Ms,
-         Timeout_Ms    => Actual_Timeout,
-         On_Registers  => null,
-         On_Bits       => null,
-         On_Write      => On_Response,
-         Expected_Qty  => Values'Length
+         State          => Awaiting_Response,
+         Req_Type       => Write_Multi_Regs,
+         Slave          => Slave,
+         Start_Time_Ms  => Get_Tick_Ms,
+         Timeout_Ms     => Actual_Timeout,
+         Transaction_Id => Trans_Id,
+         On_Registers   => null,
+         On_Bits        => null,
+         On_Write       => On_Response,
+         Expected_Qty   => Values'Length
       );
 
       return True;
@@ -539,23 +611,36 @@ package body Ada_Modbus.Master.Async is
    ---------------------
 
    procedure Process_Pending (Ctx : in out Async_Context) is
-      Current_Time : constant Interfaces.Unsigned_32 := Get_Tick_Ms;
+      Current_Time : Interfaces.Unsigned_32;
       Elapsed      : Interfaces.Unsigned_32;
+      Any_Pending  : Boolean := False;
+      Poll_Timeout : Natural := 10;
       Bytes_Rcvd   : Natural;
       Response_PDU : Protocol.PDU_Buffer;
       Resp_Len     : Natural;
       Parse_Result : Status;
+      Matched      : Boolean;
    begin
-      --  Check each pending request
+      --  Pass 1: Check timeouts (copy slot locally and clear before callback)
       for H in Ctx.Pending'Range loop
          if Ctx.Pending (H).State = Awaiting_Response then
+            Current_Time := Get_Tick_Ms;
             declare
-               Req : Pending_Request renames Ctx.Pending (H);
+               Req : constant Pending_Request := Ctx.Pending (H);
             begin
-               --  Check for timeout
-               Elapsed := Current_Time - Req.Start_Time_Ms;
+               --  Guard against clock values from newly queued requests in callbacks
+               if Current_Time >= Req.Start_Time_Ms then
+                  Elapsed := Current_Time - Req.Start_Time_Ms;
+               else
+                  Elapsed := Current_Time - Req.Start_Time_Ms;
+                  --  Treat small negative delta (callback enqueued after sample) as 0
+                  if Elapsed > 16#8000_0000# then
+                     Elapsed := 0;
+                  end if;
+               end if;
+
                if Elapsed >= Interfaces.Unsigned_32 (Req.Timeout_Ms) then
-                  --  Timeout - invoke callback and clear slot
+                  Ctx.Pending (H).State := Empty;
                   case Req.Req_Type is
                      when Read_Holding_Regs | Read_Input_Regs =>
                         if Req.On_Registers /= null then
@@ -586,119 +671,171 @@ package body Ada_Modbus.Master.Async is
                      when None =>
                         null;
                   end case;
-
-                  Ctx.Pending (H).State := Empty;
-
                else
-                  --  Try non-blocking receive (timeout = 0 or very short)
-                  --  Note: For proper non-blocking, transport should support
-                  --  timeout=0 to check for available data
+                  Any_Pending := True;
                   declare
-                     Remaining_Timeout : constant Natural :=
-                       Req.Timeout_Ms - Natural (Elapsed);
-                     Poll_Timeout : constant Natural :=
-                       (if Remaining_Timeout > 10 then 10 else Remaining_Timeout);
+                     Rem_Ms : constant Natural := Req.Timeout_Ms - Natural (Elapsed);
                   begin
-                     --  Use short poll timeout to check for data
-                     case Ctx.Master.Config.Mode is
-                        when RTU =>
-                           declare
-                              Recv_Buf : Protocol.RTU.ADU_Buffer;
-                              Recv_Slave : Unit_Id;
-                           begin
-                              Bytes_Rcvd := Receive
-                                (Ctx.Master.Transport, Recv_Buf,
-                                 Protocol.RTU.Max_ADU_Size, Poll_Timeout);
-
-                              if Bytes_Rcvd > 0 then
-                                 Protocol.RTU.Parse_Frame
-                                   (Recv_Buf, Bytes_Rcvd, Recv_Slave,
-                                    Response_PDU, Resp_Len, Parse_Result);
-
-                                 if Parse_Result = Success and Recv_Slave = Req.Slave then
-                                    --  Valid response - process it
-                                    Process_Response
-                                      (Ctx, H, Response_PDU, Resp_Len, Parse_Result);
-                                 end if;
-                              end if;
-                           end;
-
-                        when ASCII =>
-                           declare
-                              Recv_Buf : Protocol.ASCII.Frame_Buffer;
-                              Recv_Slave : Unit_Id;
-                           begin
-                              Bytes_Rcvd := Receive
-                                (Ctx.Master.Transport, Recv_Buf,
-                                 Protocol.ASCII.Max_Frame_Size, Poll_Timeout);
-
-                              if Bytes_Rcvd > 0 then
-                                 Protocol.ASCII.Parse_Frame
-                                   (Recv_Buf, Bytes_Rcvd, Recv_Slave,
-                                    Response_PDU, Resp_Len, Parse_Result);
-
-                                 if Parse_Result = Success and Recv_Slave = Req.Slave then
-                                    Process_Response
-                                      (Ctx, H, Response_PDU, Resp_Len, Parse_Result);
-                                 end if;
-                              end if;
-                           end;
-
-                        when TCP =>
-                           declare
-                              Recv_Buf : Protocol.TCP.ADU_Buffer;
-                              Recv_Trans : Protocol.TCP.Transaction_Id;
-                              Recv_Unit : Unit_Id;
-                           begin
-                              --  Try to receive MBAP header (7 bytes)
-                              Bytes_Rcvd := Receive
-                                (Ctx.Master.Transport, Recv_Buf, 7, Poll_Timeout);
-
-                              if Bytes_Rcvd >= 7 then
-                                 --  Got header, receive rest
-                                 declare
-                                    Expected_Len : constant Natural :=
-                                      Protocol.TCP.Get_Expected_Length (Recv_Buf);
-                                    Remaining : constant Natural := Expected_Len - 7;
-                                 begin
-                                    if Remaining > 0 then
-                                       declare
-                                          More_Buf : Byte_Array (0 .. Remaining - 1);
-                                          More_Rcvd : Natural;
-                                       begin
-                                          More_Rcvd := Receive
-                                            (Ctx.Master.Transport, More_Buf,
-                                             Remaining, Poll_Timeout);
-                                          if More_Rcvd = Remaining then
-                                             for I in 0 .. Remaining - 1 loop
-                                                Recv_Buf (7 + I) := More_Buf (I);
-                                             end loop;
-                                             Bytes_Rcvd := Expected_Len;
-                                          else
-                                             Bytes_Rcvd := 0;  --  Incomplete
-                                          end if;
-                                       end;
-                                    end if;
-                                 end;
-
-                                 if Bytes_Rcvd > 0 then
-                                    Protocol.TCP.Parse_Frame
-                                      (Recv_Buf, Bytes_Rcvd, Recv_Trans, Recv_Unit,  --  adalang-analyzer: ignore Dead_Store -- rationale: async single-flight uses Result; header IDs not needed
-                                       Response_PDU, Resp_Len, Parse_Result);
-
-                                    if Parse_Result = Success then
-                                       Process_Response
-                                         (Ctx, H, Response_PDU, Resp_Len, Parse_Result);
-                                    end if;
-                                 end if;
-                              end if;
-                           end;
-                     end case;
+                     if Rem_Ms < Poll_Timeout then
+                        Poll_Timeout := Rem_Ms;
+                     end if;
                   end;
                end if;
             end;
          end if;
       end loop;
+
+      if not Any_Pending then
+         Ctx.Recv_Index := 0;
+         return;
+      end if;
+
+      --  Pass 2: Poll transport once and dispatch response to matching slot
+      case Ctx.Master.Config.Mode is
+         when RTU =>
+            declare
+               Recv_Buf   : Protocol.RTU.ADU_Buffer;
+               Recv_Slave : Unit_Id;
+            begin
+               Bytes_Rcvd := Receive
+                 (Ctx.Master.Transport, Recv_Buf,
+                  Protocol.RTU.Max_ADU_Size, Poll_Timeout);
+
+               if Bytes_Rcvd > 0 then
+                  Protocol.RTU.Parse_Frame
+                    (Recv_Buf, Bytes_Rcvd, Recv_Slave,
+                     Response_PDU, Resp_Len, Parse_Result);
+
+                  if Parse_Result = Success then
+                     Matched := False;
+                     for H in Ctx.Pending'Range loop
+                        if not Matched
+                          and then Ctx.Pending (H).State = Awaiting_Response
+                          and then Ctx.Pending (H).Slave = Recv_Slave
+                        then
+                           Matched := True;
+                           Process_Response
+                             (Ctx, H, Response_PDU, Resp_Len, Parse_Result);
+                        end if;
+                     end loop;
+                  end if;
+               end if;
+            end;
+
+         when ASCII =>
+            declare
+               Recv_Buf   : Protocol.ASCII.Frame_Buffer;
+               Recv_Slave : Unit_Id;
+            begin
+               Bytes_Rcvd := Receive
+                 (Ctx.Master.Transport, Recv_Buf,
+                  Protocol.ASCII.Max_Frame_Size, Poll_Timeout);
+
+               if Bytes_Rcvd > 0 then
+                  Protocol.ASCII.Parse_Frame
+                    (Recv_Buf, Bytes_Rcvd, Recv_Slave,
+                     Response_PDU, Resp_Len, Parse_Result);
+
+                  if Parse_Result = Success then
+                     Matched := False;
+                     for H in Ctx.Pending'Range loop
+                        if not Matched
+                          and then Ctx.Pending (H).State = Awaiting_Response
+                          and then Ctx.Pending (H).Slave = Recv_Slave
+                        then
+                           Matched := True;
+                           Process_Response
+                             (Ctx, H, Response_PDU, Resp_Len, Parse_Result);
+                        end if;
+                     end loop;
+                  end if;
+               end if;
+            end;
+
+         when TCP =>
+            declare
+               Need       : Natural;
+               Expected   : Natural;
+               Recv_ADU   : Protocol.TCP.ADU_Buffer := [others => 0];
+               Recv_Trans : Protocol.TCP.Transaction_Id;
+               Recv_Unit  : Unit_Id;
+            begin
+               --  Accumulate MBAP header (7 bytes) into Ctx.Recv_Buffer
+               if Ctx.Recv_Index < 7 then
+                  Need := 7 - Ctx.Recv_Index;
+                  declare
+                     Part : Byte_Array (0 .. Need - 1);
+                  begin
+                     Bytes_Rcvd := Receive (Ctx.Master.Transport, Part, Need, Poll_Timeout);
+                     if Bytes_Rcvd > Need then
+                        Bytes_Rcvd := Need;
+                     end if;
+                     for I in 0 .. Bytes_Rcvd - 1 loop
+                        Ctx.Recv_Buffer (Ctx.Recv_Index + I) := Part (I);
+                     end loop;
+                     Ctx.Recv_Index := Ctx.Recv_Index + Bytes_Rcvd;
+                  end;
+               end if;
+
+               if Ctx.Recv_Index >= 7 then
+                  --  Validate MBAP Protocol ID and frame length before allocating
+                  if Ctx.Recv_Buffer (2) /= 0 or else Ctx.Recv_Buffer (3) /= 0 then
+                     Ctx.Recv_Index := 0;
+                     return;
+                  end if;
+
+                  Expected :=
+                    6 + Natural (Ctx.Recv_Buffer (4)) * 256
+                      + Natural (Ctx.Recv_Buffer (5));
+
+                  if Expected < 8 or else Expected > Protocol.TCP.Max_ADU_Size then
+                     Ctx.Recv_Index := 0;
+                     return;
+                  end if;
+
+                  if Ctx.Recv_Index < Expected then
+                     Need := Expected - Ctx.Recv_Index;
+                     declare
+                        Part : Byte_Array (0 .. Need - 1);
+                     begin
+                        Bytes_Rcvd := Receive (Ctx.Master.Transport, Part, Need, Poll_Timeout);
+                        if Bytes_Rcvd > Need then
+                           Bytes_Rcvd := Need;
+                        end if;
+                        for I in 0 .. Bytes_Rcvd - 1 loop
+                           Ctx.Recv_Buffer (Ctx.Recv_Index + I) := Part (I);
+                        end loop;
+                        Ctx.Recv_Index := Ctx.Recv_Index + Bytes_Rcvd;
+                     end;
+                  end if;
+
+                  if Ctx.Recv_Index = Expected then
+                     for I in 0 .. Expected - 1 loop
+                        Recv_ADU (I) := Ctx.Recv_Buffer (I);
+                     end loop;
+                     Ctx.Recv_Index := 0;
+
+                     Protocol.TCP.Parse_Frame
+                       (Recv_ADU, Expected, Recv_Trans, Recv_Unit,  --  adalang-analyzer: ignore Dead_Store -- rationale: matched by Transaction_Id; Unit ID may differ via gateway
+                        Response_PDU, Resp_Len, Parse_Result);
+
+                     if Parse_Result = Success then
+                        Matched := False;
+                        for H in Ctx.Pending'Range loop
+                           if not Matched
+                             and then Ctx.Pending (H).State = Awaiting_Response
+                             and then Ctx.Pending (H).Transaction_Id = Recv_Trans
+                           then
+                              Matched := True;
+                              Process_Response
+                                (Ctx, H, Response_PDU, Resp_Len, Parse_Result);
+                           end if;
+                        end loop;
+                     end if;
+                  end if;
+               end if;
+            end;
+      end case;
    end Process_Pending;
 
    ----------------------
@@ -712,8 +849,16 @@ package body Ada_Modbus.Master.Async is
       PDU_Len  : Natural;
       Result   : in out Status)
    is
-      Req : Pending_Request renames Ctx.Pending (Handle);
+      --  Copy slot locally and free slot BEFORE invoking user callbacks (re-entrancy safe)
+      Req : constant Pending_Request := Ctx.Pending (Handle);
+
+      function Exc_Code (St : Status) return Byte is
+        (if To_Response_Status (St) = Response_Exception
+         then Protocol.To_Exception_Byte (St)
+         else 0);
    begin
+      Ctx.Pending (Handle).State := Empty;
+
       case Req.Req_Type is
          when Read_Holding_Regs | Read_Input_Regs =>
             declare
@@ -726,7 +871,7 @@ package body Ada_Modbus.Master.Async is
                if Req.On_Registers /= null then
                   Req.On_Registers
                     (Handle, To_Response_Status (Result), Req.Slave,
-                     Values (0 .. Count - 1), 0);
+                     Values (0 .. Count - 1), Exc_Code (Result));
                end if;
             end;
 
@@ -740,7 +885,7 @@ package body Ada_Modbus.Master.Async is
                if Req.On_Bits /= null then
                   Req.On_Bits
                     (Handle, To_Response_Status (Result), Req.Slave,
-                     Values (0 .. Count - 1), 0);
+                     Values (0 .. Count - 1), Exc_Code (Result));
                end if;
             end;
 
@@ -754,7 +899,7 @@ package body Ada_Modbus.Master.Async is
 
                if Req.On_Write /= null then
                   Req.On_Write
-                    (Handle, To_Response_Status (Result), Req.Slave, 0);
+                    (Handle, To_Response_Status (Result), Req.Slave, Exc_Code (Result));
                end if;
             end;
 
@@ -768,16 +913,13 @@ package body Ada_Modbus.Master.Async is
 
                if Req.On_Write /= null then
                   Req.On_Write
-                    (Handle, To_Response_Status (Result), Req.Slave, 0);
+                    (Handle, To_Response_Status (Result), Req.Slave, Exc_Code (Result));
                end if;
             end;
 
          when None =>
             null;
       end case;
-
-      --  Clear the slot
-      Ctx.Pending (Handle).State := Empty;
    end Process_Response;
 
    --------------------

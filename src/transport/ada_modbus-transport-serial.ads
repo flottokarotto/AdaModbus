@@ -100,6 +100,7 @@ private
 
    type Serial_Connection is limited record
       Port          : GSC.Serial_Port;
+      Port_Open     : Boolean := False;
       Current_State : Connection_State := Closed;
       Current_Rate  : Baud_Rate := B9600;
       Error_Msg     : String (1 .. 256) := [others => ' '];

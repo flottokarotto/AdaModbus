@@ -68,27 +68,28 @@ is
 
    --  Scale factors for nameplate
    type Nameplate_Scale_Factors is record
-      W_SF   : Scale_Factor;
-      VA_SF  : Scale_Factor;
-      VAr_SF : Scale_Factor;
-      A_SF   : Scale_Factor;
-      PF_SF  : Scale_Factor;
-      Wh_SF  : Scale_Factor;
-      Ah_SF  : Scale_Factor;
-      Cha_SF : Scale_Factor;
+      W_SF      : Scale_Factor;
+      VA_SF     : Scale_Factor;
+      VAr_SF    : Scale_Factor;
+      A_SF      : Scale_Factor;
+      PF_SF     : Scale_Factor;
+      Wh_SF     : Scale_Factor;
+      Ah_SF     : Scale_Factor;
+      Cha_SF    : Scale_Factor;
+      DisCha_SF : Scale_Factor;
    end record;
 
    --  Decode nameplate scale factors
    procedure Decode_Nameplate_Scale_Factors
      (Regs : Register_Array;
       SF   : out Nameplate_Scale_Factors)
-     with Pre => Regs'Length >= 27 and then Regs'First <= Natural'Last - 27;
+     with Pre => Regs'Length >= 26 and then Regs'First <= Natural'Last - 26;
 
    --  Decode nameplate data
    procedure Decode_Nameplate
      (Regs : Register_Array;
       SF   : Nameplate_Scale_Factors;
       Data : out Nameplate_Data)
-     with Pre => Regs'Length >= 27 and then Regs'First <= Natural'Last - 27;
+     with Pre => Regs'Length >= 26 and then Regs'First <= Natural'Last - 26;
 
 end Ada_Modbus.Energy.SunSpec.Nameplate;

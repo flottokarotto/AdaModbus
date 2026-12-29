@@ -7,7 +7,7 @@
 --  - Grid_Control: §14a power limitation for grid operators
 
 package Ada_Modbus.Energy
-  with Pure
+  with SPARK_Mode => On, Pure
 is
 
    --  Power limitation as percentage (0 = off, 100 = full power)

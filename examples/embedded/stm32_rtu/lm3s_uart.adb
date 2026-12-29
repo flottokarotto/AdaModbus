@@ -6,6 +6,7 @@
 --  Reference: LM3S6965 Datasheet (DS-LM3S6965-10503)
 
 with System.Storage_Elements; use System.Storage_Elements;
+with STM32_SysTick;
 with System;
 
 package body LM3S_UART is
@@ -159,22 +160,24 @@ package body LM3S_UART is
       Data       : out Unsigned_8;
       Timeout_Ms : Natural) return Boolean
    is
-      Base : constant Integer_Address := Get_Base (Port);
-      Loops_Per_Ms : constant := 4000;  --  Approximate at 50 MHz
-      Total_Loops : constant Natural := Timeout_Ms * Loops_Per_Ms;
-      Count : Natural := 0;
+      Base  : constant Integer_Address := Get_Base (Port);
+      Start : constant Unsigned_32 := STM32_SysTick.Get_Tick_Ms;
    begin
       Data := 0;
 
-      --  Wait for RX FIFO not empty with timeout
+      --  Wait for RX FIFO not empty using SysTick ms elapsed time
       loop
          if (Read_Reg (Base, UARTFR_Offset) and FR_RXFE) = 0 then
             Data := Unsigned_8 (Read_Reg (Base, UARTDR_Offset) and 16#FF#);
             return True;
          end if;
 
-         Count := Count + 1;
-         if Timeout_Ms > 0 and then Count >= Total_Loops then
+         --  Timeout_Ms = 0 means non-blocking single poll
+         if Timeout_Ms = 0 then
+            return False;
+         end if;
+
+         if STM32_SysTick.Has_Elapsed (Start, Unsigned_32 (Timeout_Ms)) then
             return False;  --  Timeout
          end if;
       end loop;
@@ -190,23 +193,29 @@ package body LM3S_UART is
       Max_Length : Natural;
       Timeout_Ms : Natural) return Natural
    is
-      Received : Natural := 0;
-      B : Unsigned_8;
-      Actual_Max : constant Natural :=
+      Received      : Natural := 0;
+      B             : Unsigned_8;
+      Actual_Max    : constant Natural :=
         Natural'Min (Max_Length, Buffer'Length);
+      Inter_Byte_Ms : constant Natural := Natural'Min (Timeout_Ms, 50);
    begin
       --  Initialize buffer
       Buffer := [others => 0];
 
-      --  Receive bytes until timeout or buffer full
+      --  Use full Timeout_Ms for the first byte, then shorter inter-byte
+      --  timeout so complete RTU frames finish promptly under QEMU TCG.
       while Received < Actual_Max loop
-         if Receive_Byte (Port, B, Timeout_Ms) then
-            Buffer (Buffer'First + Received) := B;
-            Received := Received + 1;
-         else
-            --  Timeout, return what we have
-            exit;
-         end if;
+         declare
+            Wait_Ms : constant Natural :=
+              (if Received = 0 then Timeout_Ms else Inter_Byte_Ms);
+         begin
+            if Receive_Byte (Port, B, Wait_Ms) then
+               Buffer (Buffer'First + Received) := B;
+               Received := Received + 1;
+            else
+               exit;
+            end if;
+         end;
       end loop;
 
       return Received;

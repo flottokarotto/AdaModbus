@@ -76,11 +76,15 @@ is
          Count    => Reg_Count,
          Response => Result);
 
-      if Result = Success and then Reg_Count >= 1 then
-         if Values (0) <= 100 then
-            Limit := Energy.Power_Percent (Values (0));
+      if Result = Success then
+         if Reg_Count >= 1 then
+            if Values (0) <= 100 then
+               Limit := Energy.Power_Percent (Values (0));
+            else
+               Result := Invalid_Response;
+            end if;
          else
-            Limit := 100;
+            Result := Invalid_Response;
          end if;
       end if;
    end Decode_Get_Limit_Response;
@@ -125,8 +129,12 @@ is
          Count    => Reg_Count,
          Response => Result);
 
-      if Result = Success and then Reg_Count >= 1 then
-         Watts := Natural (Values (0)) * Power_Scale;
+      if Result = Success then
+         if Reg_Count >= 1 then
+            Watts := Natural (Values (0)) / Power_Scale;
+         else
+            Result := Invalid_Response;
+         end if;
       end if;
    end Decode_Get_Power_Response;
 

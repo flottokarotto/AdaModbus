@@ -98,8 +98,12 @@ is
          Count    => Reg_Count,
          Response => Result);
 
-      if Result = Success and then Reg_Count >= 1 then
-         State := From_Register_Value (Values (0));
+      if Result = Success then
+         if Reg_Count >= 1 then
+            State := From_Register_Value (Values (0));
+         else
+            Result := Invalid_Response;
+         end if;
       end if;
    end Decode_Get_State_Response;
 

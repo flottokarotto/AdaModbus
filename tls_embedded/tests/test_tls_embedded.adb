@@ -420,11 +420,109 @@ procedure Test_TLS_Embedded is
             Pump_Wire (C_Conn, S_Conn, 4096);
             Advance_Server (S_Conn, S_Act);
             Report ("Invalid MBAP length=0 rejected", S_Act = Error and then State (S_Conn) = Error);
+
+            declare
+               Dummy : constant Byte_Array (0 .. 3) := [1, 2, 3, 4];
+               Cons  : Natural := 99;
+            begin
+               Feed_Wire (S_Conn, Dummy, Cons);
+               Report ("Feed_Wire in Error state consumes 0", Cons = 0);
+            end;
          else
             Report ("Invalid MBAP length=0 rejected (handshake)", False);
          end if;
          Drop (C_Conn);
          Drop (S_Conn);
+      end;
+
+      --  4. Non-zero MBAP Protocol ID rejected
+      declare
+         C_Conn    : TLS_Connection;
+         S_Conn    : TLS_Connection;
+         C_Cfg     : Client_Config;
+         S_Cfg     : Server_Config;
+         Res       : Status;
+         HS_OK     : Boolean;
+         S_Act     : Action;
+         Bad_Proto : constant Byte_Array (0 .. 7) := [0, 1, 0, 1, 0, 2, 1, 3];
+      begin
+         C_Cfg.Rng    := Test_RNG'Access;
+         C_Cfg.Verify := SPARKTLS.Verify_None;
+         S_Cfg.Rng    := Test_RNG'Access;
+         S_Cfg.Identity :=
+           (Enabled      => True,
+            Leaf_DER     => Test_PKI.Server_Cert_DER'Unrestricted_Access,
+            Interm_DER   => null,
+            Ed25519_Seed => Test_PKI.Server_Key_Seed);
+
+         Init_Client (C_Conn, C_Cfg, Res);
+         Init_Server (S_Conn, S_Cfg, Res);
+         Run_Handshake (C_Conn, S_Conn, 4096, HS_OK);
+         if HS_OK then
+            Send_Frame (C_Conn, Bad_Proto, Res);
+            Pump_Wire (C_Conn, S_Conn, 4096);
+            Advance_Server (S_Conn, S_Act);
+            Report ("Invalid MBAP proto ID rejected", S_Act = Error and then State (S_Conn) = Error);
+         else
+            Report ("Invalid MBAP proto ID rejected (handshake)", False);
+         end if;
+         Drop (C_Conn);
+         Drop (S_Conn);
+      end;
+
+      --  5. Take_Frame with undersized buffer returns Buffer_Too_Small and preserves frame
+      declare
+         C_Conn : TLS_Connection;
+         S_Conn : TLS_Connection;
+         C_Cfg  : Client_Config;
+         S_Cfg  : Server_Config;
+         Res    : Status;
+         HS_OK  : Boolean;
+         S_Act  : Action;
+         Frame  : constant Byte_Array (0 .. 11) := [0, 5, 0, 0, 0, 6, 1, 3, 0, 0, 0, 1];
+         Small  : Byte_Array (0 .. 6);
+         Full   : Byte_Array (0 .. Max_ADU_Size - 1);
+         Got    : Natural;
+      begin
+         C_Cfg.Rng    := Test_RNG'Access;
+         C_Cfg.Verify := SPARKTLS.Verify_None;
+         S_Cfg.Rng    := Test_RNG'Access;
+         S_Cfg.Identity :=
+           (Enabled      => True,
+            Leaf_DER     => Test_PKI.Server_Cert_DER'Unrestricted_Access,
+            Interm_DER   => null,
+            Ed25519_Seed => Test_PKI.Server_Key_Seed);
+
+         Init_Client (C_Conn, C_Cfg, Res);
+         Init_Server (S_Conn, S_Cfg, Res);
+         Run_Handshake (C_Conn, S_Conn, 4096, HS_OK);
+         if HS_OK then
+            Send_Frame (C_Conn, Frame, Res);
+            Pump_Wire (C_Conn, S_Conn, 4096);
+            Advance_Server (S_Conn, S_Act);
+            Take_Frame (S_Conn, Small, Got, Res);
+            Report
+              ("Take_Frame undersized returns Buffer_Too_Small",
+               S_Act = Frame_Ready and then Res = Buffer_Too_Small and then Got = 0);
+            Take_Frame (S_Conn, Full, Got, Res);
+            Report
+              ("Take_Frame retry succeeds with preserved frame",
+               Res = Success and then Got = 12 and then Full (1) = 5);
+         else
+            Report ("Take_Frame undersized test (handshake)", False);
+         end if;
+         Drop (C_Conn);
+         Drop (S_Conn);
+      end;
+
+      --  6. Feed_Wire in Disconnected state consumes 0 bytes
+      declare
+         Conn  : TLS_Connection;
+         Dummy : constant Byte_Array (0 .. 3) := [1, 2, 3, 4];
+         Cons  : Natural := 99;
+      begin
+         Feed_Wire (Conn, Dummy, Cons);
+         Report ("Feed_Wire in Disconnected state consumes 0", Cons = 0);
       end;
    end Test_Negative_Cases;
 

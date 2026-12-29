@@ -102,24 +102,24 @@ is
 
    --  Charge State (Reg 1001, AC Max Basic only)
    type Charge_State is
-     (Not_Charging,    --  0: Not charging
-      Charging_L1,     --  1: Charging on L1
-      Charging_L2,     --  2: Charging on L2
-      Charging_L3,     --  3: Charging on L3
-      Charging_L12,    --  4: Charging on L1+L2
-      Charging_L23,    --  5: Charging on L2+L3
-      Charging_L13,    --  6: Charging on L1+L3
-      Charging_L123)   --  7: Charging on all phases
+     (Not_Started,          --  0: Charging process not started (no vehicle)
+      Waiting_For_Release,  --  1: Connected, waiting for release (RFID/local)
+      Starting,             --  2: Charging process starts
+      Charging,             --  3: Charging
+      Suspended,            --  4: Suspended (loading paused)
+      Completed,            --  5: Charging completed (vehicle plugged in)
+      Completed_By_User,    --  6: Completed by user (vehicle plugged in)
+      Ended_With_Error)     --  7: Charging ended with error
      with Size => 16;
    for Charge_State use
-     (Not_Charging  => 0,
-      Charging_L1   => 1,
-      Charging_L2   => 2,
-      Charging_L3   => 3,
-      Charging_L12  => 4,
-      Charging_L23  => 5,
-      Charging_L13  => 6,
-      Charging_L123 => 7);
+     (Not_Started         => 0,
+      Waiting_For_Release => 1,
+      Starting            => 2,
+      Charging            => 3,
+      Suspended           => 4,
+      Completed           => 5,
+      Completed_By_User   => 6,
+      Ended_With_Error    => 7);
 
    ----------------------------
    --  Measurement Records   --
@@ -188,29 +188,29 @@ is
       Length  : out Natural)
      with Post => Length = 10;
 
-   --  Suspend/Resume Charging (FC 06, register 1602)
+   --  Suspend/Resume Charging (FC 16, register 1602)
    --  0 = active (charging), 1 = suspended (paused)
    procedure Encode_Set_Suspend_Request
      (Suspend : Boolean;
       Buffer  : out Protocol.PDU_Buffer;
       Length  : out Natural)
-     with Post => Length = 5;
+     with Post => Length = 8;
 
-   --  Set Communication Timeout (FC 06, register 202)
+   --  Set Communication Timeout (FC 16, register 202)
    --  Timeout in seconds
    procedure Encode_Set_Comm_Timeout_Request
      (Timeout_Seconds : Natural;
       Buffer          : out Protocol.PDU_Buffer;
       Length          : out Natural)
      with Pre  => Timeout_Seconds <= 65535,
-          Post => Length = 5;
+          Post => Length = 8;
 
-   --  Enable/Disable Communication Timeout (FC 06, register 201)
+   --  Enable/Disable Communication Timeout (FC 16, register 201)
    procedure Encode_Set_Comm_Timeout_Enabled_Request
      (Enabled : Boolean;
       Buffer  : out Protocol.PDU_Buffer;
       Length  : out Natural)
-     with Post => Length = 5;
+     with Post => Length = 8;
 
    --  Set Fallback Power (FC 16, registers 203-204)
    --  Power in Watts when communication timeout occurs

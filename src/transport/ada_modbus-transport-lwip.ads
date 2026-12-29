@@ -11,6 +11,7 @@
 
 with Interfaces; use Interfaces;
 with Interfaces.C; use Interfaces.C;
+with System;
 
 package Ada_Modbus.Transport.LwIP is
 
@@ -20,7 +21,7 @@ package Ada_Modbus.Transport.LwIP is
    Invalid_Socket : constant Socket_Handle := -1;
 
    --  Connection state
-   type Connection_State is (Disconnected, Connected, Error);
+   type Connection_State is (Disconnected, Connected, Listening, Error);
 
    --  TCP Connection
    type TCP_Connection is record
@@ -80,19 +81,28 @@ package Ada_Modbus.Transport.LwIP is
 private
 
    --  LwIP socket constants
-   AF_INET     : constant := 2;
-   SOCK_STREAM : constant := 1;
-   IPPROTO_TCP : constant := 6;
-   SOL_SOCKET  : constant := 16#FFF#;
-   SO_RCVTIMEO : constant := 16#1006#;
+   AF_INET      : constant := 2;
+   SOCK_STREAM  : constant := 1;
+   IPPROTO_TCP  : constant := 6;
+   SOL_SOCKET   : constant := 16#FFF#;
+   SO_REUSEADDR : constant := 16#0004#;
+   SO_RCVTIMEO  : constant := 16#1006#;
+   SO_ERROR     : constant := 16#1007#;
+   MSG_DONTWAIT : constant := 16#08#;
+   EAGAIN       : constant := 11;
+   EINTR        : constant := 4;
+   ETIMEDOUT    : constant := 110;
 
-   --  LwIP sockaddr_in structure (simplified)
+   --  LwIP sockaddr_in structure
+   type Sin_Zero_Array is array (0 .. 7) of Unsigned_8
+     with Convention => C;
+
    type Sockaddr_In is record
-      Sin_Len    : Unsigned_8 := 0;
+      Sin_Len    : Unsigned_8 := 16;
       Sin_Family : Unsigned_8 := Unsigned_8 (AF_INET);
       Sin_Port   : Unsigned_16 := 0;  --  Network byte order
       Sin_Addr   : Unsigned_32 := 0;  --  Network byte order
-      Sin_Zero   : Unsigned_64 := 0;
+      Sin_Zero   : Sin_Zero_Array := [others => 0];
    end record
      with Convention => C;
 
@@ -157,6 +167,14 @@ private
       Optval  : System.Address;
       Optlen  : int) return int
      with Import, Convention => C, External_Name => "lwip_setsockopt";
+
+   function LWIP_Getsockopt
+     (S       : int;
+      Level   : int;
+      Optname : int;
+      Optval  : System.Address;
+      Optlen  : access int) return int
+     with Import, Convention => C, External_Name => "lwip_getsockopt";
 
    function LWIP_Htons (N : Unsigned_16) return Unsigned_16
      with Import, Convention => C, External_Name => "lwip_htons";

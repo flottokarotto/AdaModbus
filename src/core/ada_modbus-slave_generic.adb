@@ -3,9 +3,6 @@
 --  SPDX-License-Identifier: MIT
 
 with Ada_Modbus.Utilities; use Ada_Modbus.Utilities;
-with Ada_Modbus.Protocol.RTU;
-with Ada_Modbus.Protocol.ASCII;
-with Ada_Modbus.Protocol.TCP;
 
 package body Ada_Modbus.Slave_Generic
   with SPARK_Mode => On
@@ -21,11 +18,17 @@ is
       Response     : out Protocol.PDU_Buffer;
       Response_Len : out Natural)
    is
+      Mapped : constant Status :=
+        (if Exception_St in Exception_Illegal_Function .. Exception_Gateway_Target
+         then Exception_St
+         elsif Exception_St = Not_Implemented
+         then Exception_Illegal_Function
+         else Exception_Slave_Failure);
    begin
       Response := [others => 0];
       --  Exception function code = original FC + 0x80
       Response (0) := Byte (FC) or 16#80#;
-      Response (1) := Protocol.To_Exception_Byte (Exception_St);
+      Response (1) := Protocol.To_Exception_Byte (Mapped);
       Response_Len := 2;
    end Build_Exception_Response;
 
@@ -52,7 +55,7 @@ is
 
       case FC is
          when FC_Read_Coils =>
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -66,6 +69,11 @@ is
             begin
                if Qty_Raw < 1 or else Qty_Raw > 2000 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
                   return;
                end if;
 
@@ -106,7 +114,7 @@ is
             end;
 
          when FC_Read_Discrete_Inputs =>
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -120,6 +128,11 @@ is
             begin
                if Qty_Raw < 1 or else Qty_Raw > 2000 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
                   return;
                end if;
 
@@ -160,7 +173,7 @@ is
             end;
 
          when FC_Read_Holding_Registers =>
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -173,6 +186,11 @@ is
             begin
                if Qty_Raw < 1 or else Qty_Raw > 125 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
                   return;
                end if;
 
@@ -205,7 +223,7 @@ is
             end;
 
          when FC_Read_Input_Registers =>
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -218,6 +236,11 @@ is
             begin
                if Qty_Raw < 1 or else Qty_Raw > 125 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
                   return;
                end if;
 
@@ -250,7 +273,7 @@ is
             end;
 
          when FC_Write_Single_Coil =>
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -283,7 +306,7 @@ is
             end;
 
          when FC_Write_Single_Register =>
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -323,12 +346,17 @@ is
                   return;
                end if;
 
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
+                  return;
+               end if;
+
                if Byte_Count /= (Qty_Raw + 7) / 8 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                   return;
                end if;
 
-               if Request_Len < 6 + Byte_Count then
+               if Request_Len /= 6 + Byte_Count then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                   return;
                end if;
@@ -377,12 +405,17 @@ is
                   return;
                end if;
 
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
+                  return;
+               end if;
+
                if Byte_Count /= Qty_Raw * 2 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                   return;
                end if;
 
-               if Request_Len < 6 + Byte_Count then
+               if Request_Len /= 6 + Byte_Count then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                   return;
                end if;
@@ -409,6 +442,10 @@ is
             end;
 
          when FC_Read_Exception_Status =>
+            if Request_Len /= 1 then
+               Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+               return;
+            end if;
             declare
                Exception_Status : Byte;
             begin
@@ -425,7 +462,7 @@ is
             end;
 
          when FC_Diagnostics =>
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -455,10 +492,15 @@ is
             end;
 
          when FC_Report_Server_Id =>
+            if Request_Len /= 1 then
+               Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+               return;
+            end if;
+
             declare
                Server_Id     : Byte;
                Run_Indicator : Boolean;
-               Add_Data      : Byte_Array (0 .. 249);
+               Add_Data      : Byte_Array (0 .. Protocol.Max_PDU_Size - 5);
                Add_Data_Len  : Natural;
             begin
                Add_Data := [others => 0];
@@ -466,6 +508,11 @@ is
 
                if Result /= Success then
                   Build_Exception_Response (FC, Result, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Add_Data_Len > Add_Data'Length then
+                  Build_Exception_Response (FC, Exception_Slave_Failure, Response_PDU, Response_Len);
                   return;
                end if;
 
@@ -486,7 +533,7 @@ is
             end;
 
          when FC_Mask_Write_Register =>
-            if Request_Len < 7 then
+            if Request_Len /= 7 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -542,7 +589,14 @@ is
                   return;
                end if;
 
-               if Request_Len < 10 + Write_Byte_Cnt then
+               if Natural (Read_Start) + Read_Qty_Raw > 65536
+                 or else Natural (Write_Start) + Write_Qty_Raw > 65536
+               then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Request_Len /= 10 + Write_Byte_Cnt then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                   return;
                end if;
@@ -615,8 +669,14 @@ is
       Response_Length := 0;
       Send_Response := False;
 
+      if Request_Length > Request_Frame'Length
+        or else Request_Length > Protocol.RTU.Max_ADU_Size
+      then
+         return;
+      end if;
+
       --  Copy to ADU buffer
-      for I in 0 .. Natural'Min (Request_Length, Protocol.RTU.Max_ADU_Size) - 1 loop
+      for I in 0 .. Request_Length - 1 loop
          Req_ADU (I) := Request_Frame (Request_Frame'First + I);
       end loop;
 
@@ -643,6 +703,10 @@ is
       begin
          Protocol.RTU.Build_Frame
            (Resp_ADU, Resp_ADU_Len, Slave_Unit_Id, Response_PDU, Response_Len);
+
+         if Resp_ADU_Len > Response_Frame'Length then
+            return;
+         end if;
 
          for I in 0 .. Resp_ADU_Len - 1 loop
             Response_Frame (Response_Frame'First + I) := Resp_ADU (I);
@@ -675,7 +739,13 @@ is
       Response_Length := 0;
       Send_Response := False;
 
-      for I in 0 .. Natural'Min (Request_Length, Protocol.ASCII.Max_Frame_Size) - 1 loop
+      if Request_Length > Request_Frame'Length
+        or else Request_Length > Protocol.ASCII.Max_Frame_Size
+      then
+         return;
+      end if;
+
+      for I in 0 .. Request_Length - 1 loop
          Req_Frame (I) := Request_Frame (Request_Frame'First + I);
       end loop;
 
@@ -702,6 +772,10 @@ is
       begin
          Protocol.ASCII.Build_Frame
            (Resp_Frame, Resp_Frame_Len, Slave_Unit_Id, Response_PDU, Response_Len);
+
+         if Resp_Frame_Len > Response_Frame'Length then
+            return;
+         end if;
 
          for I in 0 .. Resp_Frame_Len - 1 loop
             Response_Frame (Response_Frame'First + I) := Resp_Frame (I);
@@ -735,7 +809,13 @@ is
       Response_Length := 0;
       Send_Response := False;
 
-      for I in 0 .. Natural'Min (Request_Length, Protocol.TCP.Max_ADU_Size) - 1 loop
+      if Request_Length > Request_Frame'Length
+        or else Request_Length > Protocol.TCP.Max_ADU_Size
+      then
+         return;
+      end if;
+
+      for I in 0 .. Request_Length - 1 loop
          Req_ADU (I) := Request_Frame (Request_Frame'First + I);
       end loop;
 
@@ -746,7 +826,10 @@ is
          return;
       end if;
 
-      if Req_Unit /= Slave_Unit_Id and then Req_Unit /= 0 then
+      if Req_Unit /= Slave_Unit_Id
+        and then Req_Unit /= 0
+        and then Req_Unit /= TCP_Default_Unit_Id
+      then
          return;
       end if;
 
@@ -757,7 +840,11 @@ is
          Resp_ADU_Len : Natural;
       begin
          Protocol.TCP.Build_Frame
-           (Resp_ADU, Resp_ADU_Len, Trans_Id, Slave_Unit_Id, Response_PDU, Response_Len);
+           (Resp_ADU, Resp_ADU_Len, Trans_Id, Req_Unit, Response_PDU, Response_Len);
+
+         if Resp_ADU_Len > Response_Frame'Length then
+            return;
+         end if;
 
          for I in 0 .. Resp_ADU_Len - 1 loop
             Response_Frame (Response_Frame'First + I) := Resp_ADU (I);

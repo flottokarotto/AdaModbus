@@ -47,15 +47,23 @@ is
       end if;
 
       --  Power limit percentage
-      Settings.Power_Limit_Pct := Apply_Scale
-        (Regs (Base + Reg_WMaxLimPct - 2), SF.WLimPct_SF);
+      if Is_Implemented (Regs (Base + Reg_WMaxLimPct - 2)) then
+         Settings.Power_Limit_Pct := Apply_Scale
+           (Regs (Base + Reg_WMaxLimPct - 2), SF.WLimPct_SF);
+      else
+         Settings.Power_Limit_Pct := 0.0;
+      end if;
 
       --  Revert timeout (32-bit)
       Tms_Hi := Regs (Base + Reg_WMaxLimPctRvrtTms - 2);
       Tms_Lo := Regs (Base + Reg_WMaxLimPctRvrtTms - 1);
       Timeout := Interfaces.Shift_Left (Interfaces.Unsigned_32 (Tms_Hi), 16)
                  or Interfaces.Unsigned_32 (Tms_Lo);
-      Settings.Power_Limit_Revert_S := Natural (Timeout mod 2**31);
+      if Timeout = 16#FFFF_FFFF# then
+         Settings.Power_Limit_Revert_S := 0;
+      else
+         Settings.Power_Limit_Revert_S := Natural (Timeout mod 2**31);
+      end if;
 
       --  Var setpoint enable
       if Regs (Base + Reg_VarSetEna - 2) = 1 then
@@ -65,8 +73,12 @@ is
       end if;
 
       --  Var setpoint percentage
-      Settings.Var_Setpoint_Pct := Apply_Scale_Signed
-        (Regs (Base + Reg_VarSetPct - 2), SF.VarSetPct_SF);
+      if Is_Implemented_Int16 (Regs (Base + Reg_VarSetPct - 2)) then
+         Settings.Var_Setpoint_Pct := Apply_Scale_Signed
+           (Regs (Base + Reg_VarSetPct - 2), SF.VarSetPct_SF);
+      else
+         Settings.Var_Setpoint_Pct := 0.0;
+      end if;
 
       --  Power ramp rate
       if Is_Implemented (Regs (Base + Reg_WRmp - 2)) then
@@ -104,43 +116,61 @@ is
    is
       use type Interfaces.Unsigned_32;
       Base    : constant Natural := Regs'First;
-      St_Val  : constant Natural := Natural (Regs (Base + Reg_701_St - 2));
+      St_Val  : constant Natural := Natural (Regs (Base + Reg_701_InvSt - 2));
       Con_Val : constant Natural := Natural (Regs (Base + Reg_701_ConnSt - 2));
       Hz_Hi, Hz_Lo : Register_Value;
       Hz_Raw  : Interfaces.Unsigned_32;
    begin
-      --  Operating state
+      --  Inverter operating state (Model 701 InvSt, 0-based)
       Status.Operating_State := (case St_Val is
-                                    when 1 => State_Off,
-                                    when 2 => State_Sleeping,
-                                    when 3 => State_Starting,
-                                    when 4 => State_Running,
-                                    when 5 => State_Throttled,
-                                    when 6 => State_Shutting_Down,
-                                    when 7 => State_Fault,
-                                    when 8 => State_Standby,
+                                    when 0 => State_Off,
+                                    when 1 => State_Sleeping,
+                                    when 2 => State_Starting,
+                                    when 3 => State_Running,
+                                    when 4 => State_Throttled,
+                                    when 5 => State_Shutting_Down,
+                                    when 6 => State_Fault,
+                                    when 7 => State_Standby,
                                     when others => State_Unknown);
 
-      --  Connection state
+      --  Connection state (Model 701 ConnSt, 0-based)
       Status.Conn_State := (case Con_Val is
-                                     when 1 => Disconnected,
-                                     when 2 => Connected,
-                                     when others => Unknown_Conn);
+                               when 0 => Disconnected,
+                               when 1 => Connected,
+                               when others => Unknown_Conn);
 
-      --  Power values
-      Status.Active_Power_W := Apply_Scale_Signed
-        (Regs (Base + Reg_701_W - 2), SF.W_SF);
-      Status.Reactive_Power_Var := Apply_Scale_Signed
-        (Regs (Base + Reg_701_Var - 2), SF.Var_SF);
-      Status.Power_Factor := Apply_Scale_Signed
-        (Regs (Base + Reg_701_PF - 2), SF.PF_SF);
+      --  Power values (int16)
+      if Is_Implemented_Int16 (Regs (Base + Reg_701_W - 2)) then
+         Status.Active_Power_W := Apply_Scale_Signed
+           (Regs (Base + Reg_701_W - 2), SF.W_SF);
+      else
+         Status.Active_Power_W := 0.0;
+      end if;
+
+      if Is_Implemented_Int16 (Regs (Base + Reg_701_Var - 2)) then
+         Status.Reactive_Power_Var := Apply_Scale_Signed
+           (Regs (Base + Reg_701_Var - 2), SF.Var_SF);
+      else
+         Status.Reactive_Power_Var := 0.0;
+      end if;
+
+      if Is_Implemented_Int16 (Regs (Base + Reg_701_PF - 2)) then
+         Status.Power_Factor := Apply_Scale_Signed
+           (Regs (Base + Reg_701_PF - 2), SF.PF_SF);
+      else
+         Status.Power_Factor := 0.0;
+      end if;
 
       --  Frequency (32-bit)
       Hz_Hi := Regs (Base + Reg_701_Hz - 2);
       Hz_Lo := Regs (Base + Reg_701_Hz - 1);
       Hz_Raw := Interfaces.Shift_Left (Interfaces.Unsigned_32 (Hz_Hi), 16)
                 or Interfaces.Unsigned_32 (Hz_Lo);
-      Status.Frequency_Hz := Float (Hz_Raw) * Scale_Multipliers (SF.Hz_SF);
+      if Hz_Raw = 16#FFFF_FFFF# then
+         Status.Frequency_Hz := 0.0;
+      else
+         Status.Frequency_Hz := Float (Hz_Raw) * Scale_Multipliers (SF.Hz_SF);
+      end if;
 
       --  Throttle
       if Is_Implemented (Regs (Base + Reg_701_ThrotPct - 2)) then
@@ -159,29 +189,47 @@ is
    procedure Encode_Power_Limit
      (Limit_Pct : Float;
       Enabled   : Boolean;
-      Regs      : out Register_Array)
+      Regs      : out Register_Array;
+      SF        : Scale_Factor := 0)
    is
       Pct_Val : Register_Value;
    begin
       --  Initialize all registers first
       Regs := [others => 0];
 
-      --  Clamp to 0-100%
-      if Limit_Pct < 0.0 then
-         Pct_Val := 0;
+      --  NaN-safe clamp and scale to register units
+      if Limit_Pct in 0.0 .. 100.0 then
+         declare
+            Scaled : constant Float :=
+              Float'Rounding (Limit_Pct / Scale_Multipliers (SF));
+         begin
+            if Scaled <= 0.0 then
+               Pct_Val := 0;
+            elsif Scaled >= 65535.0 then
+               Pct_Val := 65535;
+            else
+               Pct_Val := Register_Value (Scaled);
+            end if;
+         end;
       elsif Limit_Pct > 100.0 then
-         Pct_Val := 100;
+         declare
+            Scaled : constant Float :=
+              Float'Rounding (100.0 / Scale_Multipliers (SF));
+         begin
+            Pct_Val :=
+              (if Scaled >= 65535.0 then 65535 else Register_Value (Scaled));
+         end;
       else
-         Pct_Val := Register_Value (Limit_Pct);
+         --  Negative or NaN -> fail closed to 0
+         Pct_Val := 0;
       end if;
 
       --  Reg 0: Enable (1=enabled, 0=disabled)
       if Enabled then
          Regs (Regs'First) := 1;
       end if;
-      --  (already 0 if disabled from initialization)
 
-      --  Reg 1: Power limit percentage (assuming SF=0)
+      --  Reg 1: Power limit percentage (scaled by SF)
       Regs (Regs'First + 1) := Pct_Val;
 
       --  Reg 2: Revert value (same as limit for simplicity)

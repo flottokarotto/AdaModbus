@@ -103,8 +103,8 @@ is
       --  Extract transaction ID
       Transaction := Transaction_Id (From_Big_Endian (ADU (0), ADU (1)));
 
-      --  Extract unit ID (validate range for Unit_Id)
-      if ADU (6) > 247 then
+      --  Extract unit ID (0..247 per serial spec, or 255 for TCP-only devices)
+      if ADU (6) > 247 and then ADU (6) /= 255 then
          Result := Frame_Error;
          return;
       end if;

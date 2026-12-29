@@ -6,11 +6,13 @@
 --  then halts in an infinite loop.
 
 with Interfaces; use Interfaces;
+with System.Machine_Code;
 
 package body Last_Chance_Handler is
 
    Output       : Put_Byte_Callback := null;
    On_Exception : On_Exception_Callback := null;
+   In_Handler   : Boolean := False with Volatile;
 
    ----------------
    -- Set_Output --
@@ -98,6 +100,16 @@ package body Last_Chance_Handler is
       use type System.Address;
       Max_Msg_Len : constant := 256;
    begin
+      --  Mask interrupts immediately on Cortex-M to stop further fault/IRQ activity
+      System.Machine_Code.Asm ("cpsid i", Volatile => True);
+
+      if In_Handler then
+         loop
+            null;
+         end loop;
+      end if;
+      In_Handler := True;
+
       if On_Exception /= null then
          On_Exception.all;
       end if;

@@ -19,11 +19,17 @@ package body Ada_Modbus.Slave is
       Response     : out Protocol.PDU_Buffer;
       Response_Len : out Natural)
    is
+      Mapped : constant Status :=
+        (if Exception_St in Exception_Illegal_Function .. Exception_Gateway_Target
+         then Exception_St
+         elsif Exception_St = Not_Implemented
+         then Exception_Illegal_Function
+         else Exception_Slave_Failure);
    begin
       Response := [others => 0];
       --  Exception function code = original FC + 0x80
       Response (0) := Byte (FC) or 16#80#;
-      Response (1) := Protocol.To_Exception_Byte (Exception_St);
+      Response (1) := Protocol.To_Exception_Byte (Mapped);
       Response_Len := 2;
    end Build_Exception_Response;
 
@@ -57,7 +63,7 @@ package body Ada_Modbus.Slave is
                return;
             end if;
 
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -71,6 +77,11 @@ package body Ada_Modbus.Slave is
             begin
                if Qty_Raw < 1 or else Qty_Raw > 2000 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
                   return;
                end if;
 
@@ -118,7 +129,7 @@ package body Ada_Modbus.Slave is
                return;
             end if;
 
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -132,6 +143,11 @@ package body Ada_Modbus.Slave is
             begin
                if Qty_Raw < 1 or else Qty_Raw > 2000 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
                   return;
                end if;
 
@@ -177,7 +193,7 @@ package body Ada_Modbus.Slave is
                return;
             end if;
 
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -190,6 +206,11 @@ package body Ada_Modbus.Slave is
             begin
                if Qty_Raw < 1 or else Qty_Raw > 125 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
                   return;
                end if;
 
@@ -227,7 +248,7 @@ package body Ada_Modbus.Slave is
                return;
             end if;
 
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -240,6 +261,11 @@ package body Ada_Modbus.Slave is
             begin
                if Qty_Raw < 1 or else Qty_Raw > 125 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
                   return;
                end if;
 
@@ -277,7 +303,7 @@ package body Ada_Modbus.Slave is
                return;
             end if;
 
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -316,7 +342,7 @@ package body Ada_Modbus.Slave is
                return;
             end if;
 
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -362,12 +388,17 @@ package body Ada_Modbus.Slave is
                   return;
                end if;
 
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
+                  return;
+               end if;
+
                if Byte_Count /= (Qty_Raw + 7) / 8 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                   return;
                end if;
 
-               if Request_Len < 6 + Byte_Count then
+               if Request_Len /= 6 + Byte_Count then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                   return;
                end if;
@@ -423,12 +454,17 @@ package body Ada_Modbus.Slave is
                   return;
                end if;
 
+               if Natural (Start_Addr) + Qty_Raw > 65536 then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
+                  return;
+               end if;
+
                if Byte_Count /= Qty_Raw * 2 then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                   return;
                end if;
 
-               if Request_Len < 6 + Byte_Count then
+               if Request_Len /= 6 + Byte_Count then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                   return;
                end if;
@@ -460,6 +496,11 @@ package body Ada_Modbus.Slave is
                return;
             end if;
 
+            if Request_Len /= 1 then
+               Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+               return;
+            end if;
+
             --  FC 07 request has no data (just function code)
             declare
                Exception_Status : Byte;
@@ -483,7 +524,7 @@ package body Ada_Modbus.Slave is
                return;
             end if;
 
-            if Request_Len < 5 then
+            if Request_Len /= 5 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -519,11 +560,16 @@ package body Ada_Modbus.Slave is
                return;
             end if;
 
+            if Request_Len /= 1 then
+               Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
+               return;
+            end if;
+
             --  FC 17 request has no data (just function code)
             declare
                Server_Id     : Byte;
                Run_Indicator : Boolean;
-               Add_Data      : Byte_Array (0 .. 249);  --  Max additional data
+               Add_Data      : Byte_Array (0 .. Protocol.Max_PDU_Size - 5);  --  Max 249 bytes
                Add_Data_Len  : Natural;
             begin
                Add_Data := [others => 0];
@@ -531,6 +577,11 @@ package body Ada_Modbus.Slave is
 
                if Result /= Success then
                   Build_Exception_Response (FC, Result, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Add_Data_Len > Add_Data'Length then
+                  Build_Exception_Response (FC, Exception_Slave_Failure, Response_PDU, Response_Len);
                   return;
                end if;
 
@@ -557,7 +608,7 @@ package body Ada_Modbus.Slave is
                return;
             end if;
 
-            if Request_Len < 7 then
+            if Request_Len /= 7 then
                Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                return;
             end if;
@@ -621,7 +672,14 @@ package body Ada_Modbus.Slave is
                   return;
                end if;
 
-               if Request_Len < 10 + Write_Byte_Cnt then
+               if Natural (Read_Start) + Read_Qty_Raw > 65536
+                 or else Natural (Write_Start) + Write_Qty_Raw > 65536
+               then
+                  Build_Exception_Response (FC, Exception_Illegal_Address, Response_PDU, Response_Len);
+                  return;
+               end if;
+
+               if Request_Len /= 10 + Write_Byte_Cnt then
                   Build_Exception_Response (FC, Exception_Illegal_Value, Response_PDU, Response_Len);
                   return;
                end if;
@@ -698,11 +756,16 @@ package body Ada_Modbus.Slave is
 
       case Config.Mode is
          when RTU =>
+            if Request_Length > Request_Frame'Length
+              or else Request_Length > Protocol.RTU.Max_ADU_Size
+            then
+               return;
+            end if;
             declare
                Req_ADU : Protocol.RTU.ADU_Buffer := [others => 0];
             begin
                --  Copy to ADU buffer
-               for I in 0 .. Natural'Min (Request_Length, Protocol.RTU.Max_ADU_Size) - 1 loop
+               for I in 0 .. Request_Length - 1 loop
                   Req_ADU (I) := Request_Frame (Request_Frame'First + I);
                end loop;
 
@@ -734,6 +797,10 @@ package body Ada_Modbus.Slave is
                   Protocol.RTU.Build_Frame
                     (Resp_ADU, Resp_ADU_Len, Config.Unit_Id, Response_PDU, Response_Len);
 
+                  if Resp_ADU_Len > Response_Frame'Length then
+                     return;
+                  end if;
+
                   for I in 0 .. Resp_ADU_Len - 1 loop
                      Response_Frame (Response_Frame'First + I) := Resp_ADU (I);
                   end loop;
@@ -743,10 +810,15 @@ package body Ada_Modbus.Slave is
             end;
 
          when ASCII =>
+            if Request_Length > Request_Frame'Length
+              or else Request_Length > Protocol.ASCII.Max_Frame_Size
+            then
+               return;
+            end if;
             declare
                Req_Frame : Protocol.ASCII.Frame_Buffer := [others => 0];
             begin
-               for I in 0 .. Natural'Min (Request_Length, Protocol.ASCII.Max_Frame_Size) - 1 loop
+               for I in 0 .. Request_Length - 1 loop
                   Req_Frame (I) := Request_Frame (Request_Frame'First + I);
                end loop;
 
@@ -774,6 +846,10 @@ package body Ada_Modbus.Slave is
                   Protocol.ASCII.Build_Frame
                     (Resp_Frame, Resp_Frame_Len, Config.Unit_Id, Response_PDU, Response_Len);
 
+                  if Resp_Frame_Len > Response_Frame'Length then
+                     return;
+                  end if;
+
                   for I in 0 .. Resp_Frame_Len - 1 loop
                      Response_Frame (Response_Frame'First + I) := Resp_Frame (I);
                   end loop;
@@ -783,12 +859,17 @@ package body Ada_Modbus.Slave is
             end;
 
          when TCP =>
+            if Request_Length > Request_Frame'Length
+              or else Request_Length > Protocol.TCP.Max_ADU_Size
+            then
+               return;
+            end if;
             declare
                Req_ADU      : Protocol.TCP.ADU_Buffer := [others => 0];
                Trans_Id     : Protocol.TCP.Transaction_Id;
                Req_Unit     : Unit_Id;
             begin
-               for I in 0 .. Natural'Min (Request_Length, Protocol.TCP.Max_ADU_Size) - 1 loop
+               for I in 0 .. Request_Length - 1 loop
                   Req_ADU (I) := Request_Frame (Request_Frame'First + I);
                end loop;
 
@@ -799,21 +880,27 @@ package body Ada_Modbus.Slave is
                   return;
                end if;
 
-               --  For TCP, Unit ID 0 typically means "any"
-               --  Note: Unit_Id type is 0..247 per Modbus spec, so 255 is not valid
-               if Req_Unit /= Config.Unit_Id and then Req_Unit /= 0 then
+               --  For TCP, accept matching Unit ID, 0, or 0xFF (255)
+               if Req_Unit /= Config.Unit_Id
+                 and then Req_Unit /= 0
+                 and then Req_Unit /= TCP_Default_Unit_Id
+               then
                   return;
                end if;
 
                Process_PDU (Config, Request_PDU, Request_Len, Response_PDU, Response_Len);
 
-               --  TCP always sends response (no broadcast concept)
+               --  TCP always sends response and echoes received Unit ID (spec §4.3)
                declare
                   Resp_ADU : Protocol.TCP.ADU_Buffer;
                   Resp_ADU_Len : Natural;
                begin
                   Protocol.TCP.Build_Frame
-                    (Resp_ADU, Resp_ADU_Len, Trans_Id, Config.Unit_Id, Response_PDU, Response_Len);
+                    (Resp_ADU, Resp_ADU_Len, Trans_Id, Req_Unit, Response_PDU, Response_Len);
+
+                  if Resp_ADU_Len > Response_Frame'Length then
+                     return;
+                  end if;
 
                   for I in 0 .. Resp_ADU_Len - 1 loop
                      Response_Frame (Response_Frame'First + I) := Resp_ADU (I);

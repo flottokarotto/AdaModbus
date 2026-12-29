@@ -208,6 +208,42 @@ package body Test_Gateway is
       Assert (Result /= Success, "Should fail on invalid RTU frame");
    end Test_Invalid_RTU_Frame;
 
+   --  Test: Unit ID filtering (broadcast & reserved IDs)
+   procedure Test_Unit_Id_Filtering (T : in out Test_Case'Class);
+   procedure Test_Unit_Id_Filtering (T : in out Test_Case'Class) is
+      pragma Unreferenced (T);
+      PDU         : PDU_Buffer := [others => 0];
+      TCP_ADU_Buf : Protocol.TCP.ADU_Buffer;
+      TCP_Len     : Natural;
+      RTU_ADU_Buf : Protocol.RTU.ADU_Buffer;
+      RTU_Len     : Natural;
+      Trans       : Transaction_Id;
+      Result      : Status;
+   begin
+      PDU (0) := 16#03#;
+      PDU (4) := 1;
+
+      --  Unit 0 rejected by default
+      Protocol.TCP.Build_Frame (TCP_ADU_Buf, TCP_Len, 1, 0, PDU, 5);
+      Gateway.TCP_To_RTU (TCP_ADU_Buf, TCP_Len, RTU_ADU_Buf, RTU_Len, Trans, Result);
+      Assert (Result = Invalid_Request, "Unit 0 rejected when Allow_Broadcast=False");
+
+      --  Unit 0 accepted when Allow_Broadcast=True
+      Gateway.TCP_To_RTU
+        (TCP_ADU_Buf, TCP_Len, RTU_ADU_Buf, RTU_Len, Trans, Result,
+         Allow_Broadcast => True);
+      Assert (Result = Success, "Unit 0 accepted when Allow_Broadcast=True");
+
+      --  Reserved Unit IDs 248 and 255 rejected on serial gateway
+      Protocol.TCP.Build_Frame (TCP_ADU_Buf, TCP_Len, 2, 248, PDU, 5);
+      Gateway.TCP_To_RTU (TCP_ADU_Buf, TCP_Len, RTU_ADU_Buf, RTU_Len, Trans, Result);
+      Assert (Result /= Success, "Unit 248 rejected");
+
+      Protocol.TCP.Build_Frame (TCP_ADU_Buf, TCP_Len, 3, 255, PDU, 5);
+      Gateway.TCP_To_RTU (TCP_ADU_Buf, TCP_Len, RTU_ADU_Buf, RTU_Len, Trans, Result);
+      Assert (Result /= Success, "Unit 255 rejected on RTU gateway");
+   end Test_Unit_Id_Filtering;
+
    overriding procedure Register_Tests (T : in out Gateway_Test_Case) is
    begin
       Registration.Register_Routine (T, Test_TCP_To_RTU'Access,
@@ -220,6 +256,8 @@ package body Test_Gateway is
                                      "Invalid TCP frame handling");
       Registration.Register_Routine (T, Test_Invalid_RTU_Frame'Access,
                                      "Invalid RTU frame handling");
+      Registration.Register_Routine (T, Test_Unit_Id_Filtering'Access,
+                                     "Unit ID broadcast & reserved filtering");
    end Register_Tests;
 
    function Suite return AUnit.Test_Suites.Access_Test_Suite is

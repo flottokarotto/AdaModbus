@@ -148,7 +148,7 @@ typedef struct {
  * @param base_address SunSpec base (typically 40000)
  * @return MODBUS_SUCCESS if "SunS" marker found
  */
-int sunspec_check(void* master_handle, uint8_t slave, uint16_t base_address);
+int sunspec_check(modbus_master_handle_t master_handle, uint8_t slave, uint16_t base_address);
 
 /**
  * @brief Read model header at address
@@ -158,7 +158,7 @@ int sunspec_check(void* master_handle, uint8_t slave, uint16_t base_address);
  * @param[out] header Model information
  * @return MODBUS_SUCCESS on success
  */
-int sunspec_read_model_header(void* master_handle, uint8_t slave,
+int sunspec_read_model_header(modbus_master_handle_t master_handle, uint8_t slave,
                               uint16_t address, sunspec_model_header_t* header);
 
 /**
@@ -170,7 +170,7 @@ int sunspec_read_model_header(void* master_handle, uint8_t slave,
  * @param[out] header Found model information
  * @return MODBUS_SUCCESS if found, MODBUS_NOT_IMPLEMENTED if not found
  */
-int sunspec_find_model(void* master_handle, uint8_t slave,
+int sunspec_find_model(modbus_master_handle_t master_handle, uint8_t slave,
                        uint16_t start_address, uint16_t model_id,
                        sunspec_model_header_t* header);
 
@@ -186,7 +186,7 @@ int sunspec_find_model(void* master_handle, uint8_t slave,
  * @param[out] data Device information
  * @return MODBUS_SUCCESS on success
  */
-int sunspec_read_common(void* master_handle, uint8_t slave,
+int sunspec_read_common(modbus_master_handle_t master_handle, uint8_t slave,
                         uint16_t model_address, sunspec_common_t* data);
 
 /**
@@ -197,7 +197,7 @@ int sunspec_read_common(void* master_handle, uint8_t slave,
  * @param[out] data Inverter measurements
  * @return MODBUS_SUCCESS on success
  */
-int sunspec_read_inverter(void* master_handle, uint8_t slave,
+int sunspec_read_inverter(modbus_master_handle_t master_handle, uint8_t slave,
                           uint16_t model_address, sunspec_inverter_t* data);
 
 /**
@@ -208,7 +208,7 @@ int sunspec_read_inverter(void* master_handle, uint8_t slave,
  * @param[out] data Meter measurements
  * @return MODBUS_SUCCESS on success
  */
-int sunspec_read_meter(void* master_handle, uint8_t slave,
+int sunspec_read_meter(modbus_master_handle_t master_handle, uint8_t slave,
                        uint16_t model_address, sunspec_meter_t* data);
 
 /**
@@ -219,7 +219,7 @@ int sunspec_read_meter(void* master_handle, uint8_t slave,
  * @param[out] data Battery measurements
  * @return MODBUS_SUCCESS on success
  */
-int sunspec_read_battery(void* master_handle, uint8_t slave,
+int sunspec_read_battery(modbus_master_handle_t master_handle, uint8_t slave,
                          uint16_t model_address, sunspec_battery_t* data);
 
 #ifdef __cplusplus

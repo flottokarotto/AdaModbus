@@ -46,7 +46,7 @@ is
          when 16#06# => return Exception_Slave_Busy;
          when 16#0A# => return Exception_Gateway_Path;
          when 16#0B# => return Exception_Gateway_Target;
-         when others => return Exception_Illegal_Function;
+         when others => return Invalid_Response;
       end case;
    end From_Exception_Byte;
 
@@ -239,18 +239,23 @@ is
       Count    : out Natural;
       Response : out Status)
    is
-      FC : constant Function_Code := Function_Code (Buffer (0));
+      FC : Function_Code;
    begin
       Values := [others => False];
       Count := 0;
 
-      if Is_Exception_Response (FC) then
-         Response := From_Exception_Byte (Buffer (1));
+      if Length < 2 then
+         Response := Frame_Error;
          return;
       end if;
 
-      if Length < 2 then
-         Response := Frame_Error;
+      FC := Function_Code (Buffer (0));
+      if Is_Exception_Response (FC) then
+         if Length /= 2 then
+            Response := Frame_Error;
+            return;
+         end if;
+         Response := From_Exception_Byte (Buffer (1));
          return;
       end if;
 
@@ -258,13 +263,13 @@ is
          Byte_Count : constant Natural := Natural (Buffer (1));
          Bit_Count  : Natural;
       begin
-         --  Validate Byte_Count bounds (max 250 data bytes in PDU)
-         if Byte_Count > Max_PDU_Size - 2 then
+         --  Validate Byte_Count bounds (1 .. 250 data bytes in PDU)
+         if Byte_Count = 0 or else Byte_Count > Max_PDU_Size - 3 then
             Response := Frame_Error;
             return;
          end if;
 
-         if Length < 2 + Byte_Count then
+         if Length /= 2 + Byte_Count then
             Response := Frame_Error;
             return;
          end if;
@@ -299,18 +304,23 @@ is
       Count    : out Natural;
       Response : out Status)
    is
-      FC : constant Function_Code := Function_Code (Buffer (0));
+      FC : Function_Code;
    begin
       Values := [others => 0];
       Count := 0;
 
-      if Is_Exception_Response (FC) then
-         Response := From_Exception_Byte (Buffer (1));
+      if Length < 2 then
+         Response := Frame_Error;
          return;
       end if;
 
-      if Length < 2 then
-         Response := Frame_Error;
+      FC := Function_Code (Buffer (0));
+      if Is_Exception_Response (FC) then
+         if Length /= 2 then
+            Response := Frame_Error;
+            return;
+         end if;
+         Response := From_Exception_Byte (Buffer (1));
          return;
       end if;
 
@@ -318,13 +328,16 @@ is
          Byte_Count : constant Natural := Natural (Buffer (1));
          Reg_Count  : Natural;
       begin
-         --  Validate Byte_Count bounds (max 250 data bytes in PDU)
-         if Byte_Count > Max_PDU_Size - 2 then
+         --  Validate Byte_Count bounds (even, 2 .. 250 bytes in PDU)
+         if Byte_Count < 2
+           or else Byte_Count > Max_PDU_Size - 3
+           or else Byte_Count mod 2 /= 0
+         then
             Response := Frame_Error;
             return;
          end if;
 
-         if Length < 2 + Byte_Count then
+         if Length /= 2 + Byte_Count then
             Response := Frame_Error;
             return;
          end if;
@@ -355,17 +368,27 @@ is
       Value    : out Register_Value;
       Response : out Status)
    is
-      FC : constant Function_Code := Function_Code (Buffer (0));
+      FC : Function_Code;
    begin
       Address := 0;
       Value := 0;
 
+      if Length < 2 then
+         Response := Frame_Error;
+         return;
+      end if;
+
+      FC := Function_Code (Buffer (0));
       if Is_Exception_Response (FC) then
+         if Length /= 2 then
+            Response := Frame_Error;
+            return;
+         end if;
          Response := From_Exception_Byte (Buffer (1));
          return;
       end if;
 
-      if Length < 5 then
+      if Length /= 5 then
          Response := Frame_Error;
          return;
       end if;
@@ -386,17 +409,27 @@ is
       Quantity      : out Natural;
       Response      : out Status)
    is
-      FC : constant Function_Code := Function_Code (Buffer (0));
+      FC : Function_Code;
    begin
       Start_Address := 0;
       Quantity := 0;
 
+      if Length < 2 then
+         Response := Frame_Error;
+         return;
+      end if;
+
+      FC := Function_Code (Buffer (0));
       if Is_Exception_Response (FC) then
+         if Length /= 2 then
+            Response := Frame_Error;
+            return;
+         end if;
          Response := From_Exception_Byte (Buffer (1));
          return;
       end if;
 
-      if Length < 5 then
+      if Length /= 5 then
          Response := Frame_Error;
          return;
       end if;
@@ -448,17 +481,18 @@ is
       Exception_Status : out Byte;
       Response         : out Status)
    is
-      FC : constant Function_Code := Function_Code (Buffer (0));
+      FC : Function_Code;
    begin
       Exception_Status := 0;
 
-      if Is_Exception_Response (FC) then
-         Response := From_Exception_Byte (Buffer (1));
+      if Length /= 2 then
+         Response := Frame_Error;
          return;
       end if;
 
-      if Length < 2 then
-         Response := Frame_Error;
+      FC := Function_Code (Buffer (0));
+      if Is_Exception_Response (FC) then
+         Response := From_Exception_Byte (Buffer (1));
          return;
       end if;
 
@@ -499,17 +533,27 @@ is
       Data         : out Interfaces.Unsigned_16;
       Response     : out Status)
    is
-      FC : constant Function_Code := Function_Code (Buffer (0));
+      FC : Function_Code;
    begin
       Sub_Function := 0;
       Data := 0;
 
+      if Length < 2 then
+         Response := Frame_Error;
+         return;
+      end if;
+
+      FC := Function_Code (Buffer (0));
       if Is_Exception_Response (FC) then
+         if Length /= 2 then
+            Response := Frame_Error;
+            return;
+         end if;
          Response := From_Exception_Byte (Buffer (1));
          return;
       end if;
 
-      if Length < 5 then
+      if Length /= 5 then
          Response := Frame_Error;
          return;
       end if;
@@ -546,14 +590,24 @@ is
       Add_Data_Len  : out Natural;
       Response      : out Status)
    is
-      FC : constant Function_Code := Function_Code (Buffer (0));
+      FC : Function_Code;
    begin
       Server_Id := 0;
       Run_Indicator := False;
       Add_Data := [others => 0];
       Add_Data_Len := 0;
 
+      if Length < 2 then
+         Response := Frame_Error;
+         return;
+      end if;
+
+      FC := Function_Code (Buffer (0));
       if Is_Exception_Response (FC) then
+         if Length /= 2 then
+            Response := Frame_Error;
+            return;
+         end if;
          Response := From_Exception_Byte (Buffer (1));
          return;
       end if;
@@ -566,7 +620,7 @@ is
       declare
          Byte_Count : constant Natural := Natural (Buffer (1));
       begin
-         if Length < 2 + Byte_Count or else Byte_Count < 2 then
+         if Length /= 2 + Byte_Count or else Byte_Count < 2 then
             Response := Frame_Error;
             return;
          end if;
@@ -625,18 +679,28 @@ is
       Or_Mask  : out Register_Value;
       Response : out Status)
    is
-      FC : constant Function_Code := Function_Code (Buffer (0));
+      FC : Function_Code;
    begin
       Address := 0;
       And_Mask := 0;
       Or_Mask := 0;
 
+      if Length < 2 then
+         Response := Frame_Error;
+         return;
+      end if;
+
+      FC := Function_Code (Buffer (0));
       if Is_Exception_Response (FC) then
+         if Length /= 2 then
+            Response := Frame_Error;
+            return;
+         end if;
          Response := From_Exception_Byte (Buffer (1));
          return;
       end if;
 
-      if Length < 7 then
+      if Length /= 7 then
          Response := Frame_Error;
          return;
       end if;

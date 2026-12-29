@@ -13,8 +13,8 @@ package body TCP_Client is
      with Import, Convention => C, External_Name => "ada_get_tick_ms";
 
    --  Internal state
-   Current_State : Connection_State := Disconnected;
-   Current_PCB   : TCP_PCB_Ptr := null;
+   Current_State : Connection_State := Disconnected with Volatile;
+   Current_PCB   : TCP_PCB_Ptr := null with Volatile;
 
    --  Network interface
    Netif_Struct  : aliased Netif_T;
@@ -22,10 +22,10 @@ package body TCP_Client is
    Netif_Mask    : IP4_Addr_T;
    Netif_GW      : IP4_Addr_T;
 
-   --  Receive buffer
+   --  Receive buffer (accumulates fragmented/back-to-back TCP segments)
    RX_Buffer : Byte_Array (0 .. Max_RX_Size - 1) := [others => 0];
-   RX_Len    : Natural := 0;
-   RX_Ready  : Boolean := False;
+   RX_Len    : Natural := 0 with Volatile;
+   RX_Ready  : Boolean := False with Volatile;
 
    --  Forward declaration
    procedure Cleanup_PCB;
@@ -70,12 +70,22 @@ package body TCP_Client is
       P   : Pbuf_Ptr;
       Err : Err_T) return Err_T
    is
-      pragma Unreferenced (Arg, Err);
+      pragma Unreferenced (Arg);
       Len      : Unsigned_16;
       Copied   : Unsigned_16;
       Dummy    : Unsigned_8;
       Close_Err : Err_T;
    begin
+      if Err /= ERR_OK then
+         if P /= null then
+            Dummy := Pbuf_Free (P);
+         end if;
+         TCP_Abort (PCB);
+         Current_PCB := null;
+         Current_State := Error;
+         return ERR_ABRT;
+      end if;
+
       if P = null then
          --  Remote closed connection.
          --  Must call tcp_close to complete the TCP close handshake
@@ -86,6 +96,10 @@ package body TCP_Client is
          Close_Err := TCP_Close (PCB);
          if Close_Err /= ERR_OK then
             TCP_Abort (PCB);
+            Current_PCB := null;
+            Current_State := Disconnected;
+            --  lwIP requires ERR_ABRT whenever tcp_abort is called.
+            return ERR_ABRT;
          end if;
          Current_PCB := null;
          Current_State := Disconnected;
@@ -95,8 +109,8 @@ package body TCP_Client is
       --  Get data length
       Len := Pbuf_Get_Tot_Len (P);
 
-      if Len > Unsigned_16 (Max_RX_Size) then
-         --  Frame too large for our buffer — protocol error.
+      if Natural (Len) > Max_RX_Size - RX_Len then
+         --  Frame too large for remaining buffer — protocol error.
          --  Abort rather than silently truncating and desynchronizing
          --  the Modbus/TCP stream.
          Dummy := Pbuf_Free (P);
@@ -106,10 +120,10 @@ package body TCP_Client is
          return ERR_ABRT;
       end if;
 
-      --  Copy data to buffer
-      Copied := Pbuf_Copy_Partial (P, RX_Buffer'Address, Len, 0);
-      RX_Len := Natural (Copied);
-      RX_Ready := True;
+      --  Append received bytes to buffer (handles fragmented/back-to-back segments)
+      Copied := Pbuf_Copy_Partial (P, RX_Buffer (RX_Len)'Address, Len, 0);
+      RX_Len := RX_Len + Natural (Copied);
+      RX_Ready := RX_Len > 0;
 
       --  Acknowledge received data
       TCP_Recved (PCB, Len);
@@ -326,6 +340,11 @@ package body TCP_Client is
          return;
       end if;
 
+      if Data'Length = 0 or else Data'Length > 65535 then
+         Result := Invalid_Request;
+         return;
+      end if;
+
       --  Write data to send buffer
       Err := TCP_Write (Current_PCB, Data'Address, Unsigned_16 (Data'Length),
                         TCP_WRITE_FLAG_COPY);
@@ -370,11 +389,8 @@ package body TCP_Client is
          return;
       end if;
 
-      --  Clear receive ready flag
-      RX_Ready := False;
-
-      --  Wait for data with timeout
-      while not RX_Ready loop
+      --  Wait for data with timeout (do not discard already-buffered bytes)
+      while RX_Len = 0 loop
          Poll;
 
          if Current_State /= Connected then
@@ -394,7 +410,7 @@ package body TCP_Client is
          end if;
       end loop;
 
-      --  Copy received data
+      --  Copy received data and consume only the bytes handed to the caller
       if RX_Len > Data'Length then
          Length := Data'Length;
       else
@@ -405,7 +421,16 @@ package body TCP_Client is
          Data (Data'First + I) := RX_Buffer (I);
       end loop;
 
-      RX_Ready := False;
+      if Length < RX_Len then
+         for I in 0 .. RX_Len - Length - 1 loop
+            RX_Buffer (I) := RX_Buffer (Length + I);
+         end loop;
+         RX_Len := RX_Len - Length;
+         RX_Ready := True;
+      else
+         RX_Len := 0;
+         RX_Ready := False;
+      end if;
       Result := Success;
    end Receive;
 

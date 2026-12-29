@@ -2,8 +2,8 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
+with Ada.Real_Time;
 with Ada.Streams;
-with Ada.Calendar;
 
 package body Ada_Modbus.Transport.Serial is
 
@@ -91,13 +91,14 @@ package body Ada_Modbus.Transport.Serial is
       Result    : out Status)
    is
    begin
-      --  Close if already open
-      if Conn.Current_State = Open then
+      --  Close if already open (including Error state)
+      if Conn.Port_Open then
          Close (Conn);
       end if;
 
       --  Open the port
       GSC.Open (Conn.Port, GSC.Port_Name (Port_Name));
+      Conn.Port_Open := True;
 
       --  Configure the port
       GSC.Set (Conn.Port,
@@ -113,9 +114,25 @@ package body Ada_Modbus.Transport.Serial is
       Result := Success;
    exception
       when GSC.Serial_Error =>
+         if Conn.Port_Open then
+            begin
+               GSC.Close (Conn.Port);
+            exception
+               when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort port close after configure failure
+            end;
+            Conn.Port_Open := False;
+         end if;
          Set_Error (Conn, "Failed to open serial port: " & Port_Name);
          Result := Frame_Error;
       when others =>
+         if Conn.Port_Open then
+            begin
+               GSC.Close (Conn.Port);
+            exception
+               when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort port close after configure failure
+            end;
+            Conn.Port_Open := False;
+         end if;
          Set_Error (Conn, "Unknown error opening serial port");
          Result := Frame_Error;
    end Open;
@@ -126,12 +143,14 @@ package body Ada_Modbus.Transport.Serial is
 
    procedure Close (Conn : in out Serial_Connection) is
    begin
-      if Conn.Current_State = Open then
+      if Conn.Port_Open then
          GSC.Close (Conn.Port);
-         Conn.Current_State := Closed;
+         Conn.Port_Open := False;
       end if;
+      Conn.Current_State := Closed;
    exception
       when others =>
+         Conn.Port_Open := False;
          Conn.Current_State := Closed;
    end Close;
 
@@ -140,20 +159,22 @@ package body Ada_Modbus.Transport.Serial is
    ----------
 
    function Send (Conn : in out Serial_Connection; Data : Byte_Array) return Natural is
-      Buffer : Ada.Streams.Stream_Element_Array (1 .. Data'Length);
    begin
-      if Conn.Current_State /= Open then
+      if Conn.Current_State /= Open or else Data'Length = 0 then
          return 0;
       end if;
 
-      --  Convert Byte_Array to Stream_Element_Array
-      for I in Data'Range loop
-         Buffer (Ada.Streams.Stream_Element_Offset (I - Data'First + 1)) :=
-           Ada.Streams.Stream_Element (Data (I));
-      end loop;
+      declare
+         Buffer : Ada.Streams.Stream_Element_Array (1 .. Data'Length);
+      begin
+         for I in Data'Range loop
+            Buffer (Ada.Streams.Stream_Element_Offset (I - Data'First + 1)) :=
+              Ada.Streams.Stream_Element (Data (I));
+         end loop;
 
-      GSC.Write (Conn.Port, Buffer);
-      return Data'Length;
+         GSC.Write (Conn.Port, Buffer);
+         return Data'Length;
+      end;
    exception
       when others =>
          Set_Error (Conn, "Send failed");
@@ -170,48 +191,58 @@ package body Ada_Modbus.Transport.Serial is
       Max_Length : Natural;
       Timeout_Ms : Natural) return Natural
    is
-      use Ada.Calendar;
+      use Ada.Real_Time;
 
-      Temp     : Ada.Streams.Stream_Element_Array (1 .. Ada.Streams.Stream_Element_Offset (Max_Length));
-      Last     : Ada.Streams.Stream_Element_Offset;
-      Total    : Natural := 0;
-      Start    : constant Time := Clock;
-      Deadline : constant Time := Start + Duration (Timeout_Ms) / 1000.0;
+      Limit          : constant Natural := Natural'Min (Max_Length, Buffer'Length);
+      Total          : Natural := 0;
+      Got_Data       : Boolean := False;
+      Last_Byte_Time : Time := Clock;
+      Inter_Frame_Us : constant Natural :=
+        Natural'Max (Get_Inter_Frame_Delay_Us (Conn.Current_Rate), 2000);
+      Deadline       : constant Time := Clock + Milliseconds (Timeout_Ms);
    begin
       --  Initialize buffer before any return path
       Buffer := [others => 0];
 
-      if Conn.Current_State /= Open then
+      if Conn.Current_State /= Open or else Limit = 0 then
          return 0;
       end if;
 
-      --  Read with timeout
-      while Clock < Deadline and then Total < Max_Length loop
-         begin
-            GSC.Read (Conn.Port, Temp (1 .. Ada.Streams.Stream_Element_Offset (Max_Length - Total)), Last);
+      declare
+         Temp : Ada.Streams.Stream_Element_Array
+           (1 .. Ada.Streams.Stream_Element_Offset (Limit));
+         Last : Ada.Streams.Stream_Element_Offset;
+      begin
+         while Clock < Deadline and then Total < Limit loop
+            GSC.Read
+              (Conn.Port,
+               Temp (1 .. Ada.Streams.Stream_Element_Offset (Limit - Total)),
+               Last);
 
             if Last >= 1 then
                for I in 1 .. Last loop
                   Buffer (Buffer'First + Total) := Byte (Temp (I));
                   Total := Total + 1;
                end loop;
-
-               --  If we got data, check for inter-character timeout (RTU framing)
-               --  For now, return after first successful read
+               Got_Data := True;
+               Last_Byte_Time := Clock;
+            elsif Got_Data
+              and then Clock - Last_Byte_Time >= Microseconds (Inter_Frame_Us)
+            then
                exit;
+            else
+               delay 0.001;
             end if;
-         exception
-            when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: retry serial read until timeout deadline
-               null;  -- Continue waiting
-         end;
-
-         --  Small delay to avoid busy-waiting
-         delay 0.001;
-      end loop;
+         end loop;
+      end;
 
       return Total;
    exception
+      when GSC.Serial_Error =>
+         Set_Error (Conn, "Serial read error");
+         return Total;
       when others =>
+         Set_Error (Conn, "Unexpected serial read error");
          return Total;
    end Receive;
 
@@ -243,14 +274,15 @@ package body Ada_Modbus.Transport.Serial is
    ------------------
 
    procedure Flush_Output (Conn : Serial_Connection) is
+      Delay_Us : constant Natural :=
+        Natural'Max (Get_Inter_Frame_Delay_Us (Conn.Current_Rate), 5000);
    begin
       if Conn.Current_State /= Open then
          return;
       end if;
 
-      --  GNAT.Serial_Communications doesn't have explicit flush
-      --  Small delay to allow data to be transmitted
-      delay 0.01;
+      --  GNAT.Serial_Communications doesn't expose tcdrain; wait >= 3.5 char times
+      delay Duration (Delay_Us) / 1_000_000.0;
    end Flush_Output;
 
    --------------------------------
@@ -258,10 +290,9 @@ package body Ada_Modbus.Transport.Serial is
    --------------------------------
 
    function Get_Inter_Char_Timeout_Us (Rate : Baud_Rate) return Natural is
-      --  1.5 character times
-      --  One character = start + data + parity + stop = ~11 bits typically
+      --  Modbus RTU spec §2.5.1.1: fixed 750 us above 19200 baud
       Bits_Per_Char : constant := 11;
-      Baud : Natural;
+      Baud          : Natural;
    begin
       case Rate is
          when B1200   => Baud := 1200;
@@ -269,9 +300,7 @@ package body Ada_Modbus.Transport.Serial is
          when B4800   => Baud := 4800;
          when B9600   => Baud := 9600;
          when B19200  => Baud := 19200;
-         when B38400  => Baud := 38400;
-         when B57600  => Baud := 57600;
-         when B115200 => Baud := 115200;
+         when B38400 | B57600 | B115200 => return 750;
       end case;
 
       --  1.5 chars * 11 bits * 1_000_000 us / baud
@@ -283,9 +312,9 @@ package body Ada_Modbus.Transport.Serial is
    -------------------------------
 
    function Get_Inter_Frame_Delay_Us (Rate : Baud_Rate) return Natural is
-      --  3.5 character times
+      --  Modbus RTU spec §2.5.1.1: fixed 1750 us above 19200 baud
       Bits_Per_Char : constant := 11;
-      Baud : Natural;
+      Baud          : Natural;
    begin
       case Rate is
          when B1200   => Baud := 1200;
@@ -293,9 +322,7 @@ package body Ada_Modbus.Transport.Serial is
          when B4800   => Baud := 4800;
          when B9600   => Baud := 9600;
          when B19200  => Baud := 19200;
-         when B38400  => Baud := 38400;
-         when B57600  => Baud := 57600;
-         when B115200 => Baud := 115200;
+         when B38400 | B57600 | B115200 => return 1750;
       end case;
 
       --  3.5 chars * 11 bits * 1_000_000 us / baud

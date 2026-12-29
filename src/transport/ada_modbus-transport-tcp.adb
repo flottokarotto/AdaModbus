@@ -2,10 +2,14 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
+with Ada.Real_Time;
 with Ada.Streams;
 with GNAT.Sockets; use GNAT.Sockets;
 
 package body Ada_Modbus.Transport.TCP is
+
+   use Ada.Real_Time;
+   use type Ada.Streams.Stream_Element_Offset;
 
    procedure Set_Error (Conn : in out TCP_Connection; Msg : String) is
       Len : constant Natural := Natural'Min (Msg'Length, Conn.Error_Msg'Length);
@@ -15,6 +19,56 @@ package body Ada_Modbus.Transport.TCP is
       Conn.Error_Len := Len;
       Conn.Current_State := Error;
    end Set_Error;
+
+   procedure Recv_Exact
+     (Conn     : in out TCP_Connection;
+      Target   : out Byte_Array;
+      Deadline : Time;
+      Received : out Natural)
+   is
+      Total : Natural := 0;
+   begin
+      Target := [others => 0];
+      Received := 0;
+
+      while Total < Target'Length loop
+         if Conn.Current_State /= Connected then
+            Received := Total;
+            return;
+         end if;
+
+         declare
+            Remaining : constant Time_Span := Deadline - Clock;
+            Wait_Ms   : Natural;
+            Chunk_Len : constant Natural := Target'Length - Total;
+            Chunk     : Byte_Array (0 .. Chunk_Len - 1);
+            Got       : Natural;
+         begin
+            if Remaining <= Time_Span_Zero then
+               Received := Total;
+               return;
+            end if;
+
+            Wait_Ms := Natural (To_Duration (Remaining) * 1000.0);
+            if Wait_Ms = 0 then
+               Wait_Ms := 1;
+            end if;
+
+            Got := Receive (Conn, Chunk, Chunk_Len, Wait_Ms);
+            if Got = 0 then
+               Received := Total;
+               return;
+            end if;
+
+            for I in 0 .. Got - 1 loop
+               Target (Target'First + Total + I) := Chunk (I);
+            end loop;
+            Total := Total + Got;
+         end;
+      end loop;
+
+      Received := Total;
+   end Recv_Exact;
 
    -----------
    -- State --
@@ -45,35 +99,100 @@ package body Ada_Modbus.Transport.TCP is
       Timeout : Duration := 5.0;
       Result  : out Status)
    is
-      Address : Sock_Addr_Type;
+      Address   : Sock_Addr_Type;
+      Lit_Addr  : Inet_Addr_Type;
+      Is_Lit    : Boolean := False;
+      Conn_Stat : Selector_Status;
    begin
+      if Conn.Socket /= No_Socket then
+         Disconnect (Conn);
+      end if;
+
+      if Port < 1 or else Port > 65535 then
+         Set_Error (Conn, "Invalid port");
+         Result := Invalid_Request;
+         return;
+      end if;
+
+      --  Resolve host before creating socket so Host_Error cannot leak an FD
+      begin
+         Lit_Addr := Inet_Addr (Host);
+         Is_Lit   := True;
+      exception
+         when Socket_Error =>
+            Is_Lit := False;
+      end;
+
+      if Is_Lit then
+         Address :=
+           (Family => Lit_Addr.Family,
+            Addr   => Lit_Addr,
+            Port   => Port_Type (Port));
+      else
+         declare
+            Resolved : constant Inet_Addr_Type :=
+              Addresses (Get_Host_By_Name (Host), 1);
+         begin
+            Address :=
+              (Family => Resolved.Family,
+               Addr   => Resolved,
+               Port   => Port_Type (Port));
+         end;
+      end if;
+
       --  Create socket
-      Create_Socket (Conn.Socket, Family_Inet, Socket_Stream);
+      Create_Socket (Conn.Socket, Address.Family, Socket_Stream);
 
-      --  Set send/receive timeout for connection phase
-      Set_Socket_Option (Conn.Socket, Socket_Level, (Send_Timeout, Timeout));
-      Set_Socket_Option (Conn.Socket, Socket_Level, (Receive_Timeout, Timeout));
+      --  Set send/receive timeout
+      if Timeout > 0.0 then
+         Set_Socket_Option (Conn.Socket, Socket_Level, (Send_Timeout, Timeout));
+         Set_Socket_Option (Conn.Socket, Socket_Level, (Receive_Timeout, Timeout));
+      end if;
 
-      --  Resolve host
-      Address.Addr := Addresses (Get_Host_By_Name (Host), 1);
-      Address.Port := Port_Type (Port);
-
-      --  Connect
-      Connect_Socket (Conn.Socket, Address);
+      --  Connect with timeout
+      if Timeout > 0.0 then
+         Connect_Socket (Conn.Socket, Address, Timeout, null, Conn_Stat);
+         if Conn_Stat = Expired then
+            Close_Socket (Conn.Socket);
+            Conn.Socket := No_Socket;
+            Set_Error (Conn, "Connect timed out");
+            Result := Ada_Modbus.Timeout;
+            return;
+         elsif Conn_Stat /= Completed then
+            Close_Socket (Conn.Socket);
+            Conn.Socket := No_Socket;
+            Set_Error (Conn, "Connect aborted");
+            Result := Frame_Error;
+            return;
+         end if;
+      else
+         Connect_Socket (Conn.Socket, Address);
+      end if;
 
       Conn.Address := Address;
       Conn.Current_State := Connected;
       Result := Success;
    exception
       when Socket_Error =>
-         Set_Error (Conn, "Socket error during connect");
          if Conn.Socket /= No_Socket then
             Close_Socket (Conn.Socket);
             Conn.Socket := No_Socket;
          end if;
+         Set_Error (Conn, "Socket error during connect");
          Result := Frame_Error;
       when Host_Error =>
+         if Conn.Socket /= No_Socket then
+            Close_Socket (Conn.Socket);
+            Conn.Socket := No_Socket;
+         end if;
          Set_Error (Conn, "Host not found: " & Host);
+         Result := Frame_Error;
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: return transport error status without leaking socket
+         if Conn.Socket /= No_Socket then
+            Close_Socket (Conn.Socket);
+            Conn.Socket := No_Socket;
+         end if;
+         Set_Error (Conn, "Unexpected error during connect");
          Result := Frame_Error;
    end Connect;
 
@@ -106,6 +225,16 @@ package body Ada_Modbus.Transport.TCP is
    is
       Address : Sock_Addr_Type;
    begin
+      if Conn.Server_Socket /= No_Socket then
+         Close_Server (Conn);
+      end if;
+
+      if Port < 1 or else Port > 65535 then
+         Set_Error (Conn, "Invalid port");
+         Result := Invalid_Request;
+         return;
+      end if;
+
       Create_Socket (Conn.Server_Socket, Family_Inet, Socket_Stream);
 
       --  Allow address reuse
@@ -121,11 +250,11 @@ package body Ada_Modbus.Transport.TCP is
       Result := Success;
    exception
       when Socket_Error =>
-         Set_Error (Conn, "Socket error during listen");
          if Conn.Server_Socket /= No_Socket then
             Close_Socket (Conn.Server_Socket);
             Conn.Server_Socket := No_Socket;
          end if;
+         Set_Error (Conn, "Socket error during listen");
          Result := Frame_Error;
    end Listen;
 
@@ -167,20 +296,31 @@ package body Ada_Modbus.Transport.TCP is
 
    function Send (Conn : in out TCP_Connection; Data : Byte_Array) return Natural is
       use Ada.Streams;
-      Buffer : Stream_Element_Array (1 .. Stream_Element_Offset (Data'Length));
-      Last   : Stream_Element_Offset;
    begin
-      if Conn.Current_State /= Connected then
+      if Conn.Current_State /= Connected or else Data'Length = 0 then
          return 0;
       end if;
 
-      --  Convert to stream elements
-      for I in Data'Range loop
-         Buffer (Stream_Element_Offset (I - Data'First + 1)) := Stream_Element (Data (I));
-      end loop;
+      declare
+         Buffer : Stream_Element_Array (1 .. Stream_Element_Offset (Data'Length));
+         Offset : Stream_Element_Offset := 1;
+         Last   : Stream_Element_Offset;
+      begin
+         for I in Data'Range loop
+            Buffer (Stream_Element_Offset (I - Data'First + 1)) := Stream_Element (Data (I));
+         end loop;
 
-      Send_Socket (Conn.Socket, Buffer, Last);
-      return Natural (Last);
+         while Offset <= Buffer'Last loop
+            Send_Socket (Conn.Socket, Buffer (Offset .. Buffer'Last), Last);
+            if Last < Offset then
+               Disconnect (Conn);
+               return Natural (Offset - 1);
+            end if;
+            Offset := Last + 1;
+         end loop;
+
+         return Data'Length;
+      end;
    exception
       when Socket_Error =>
          Disconnect (Conn);
@@ -198,53 +338,66 @@ package body Ada_Modbus.Transport.TCP is
       Timeout_Ms : Natural) return Natural
    is
       use Ada.Streams;
-      Recv_Buffer : Stream_Element_Array (1 .. Stream_Element_Offset (Max_Length));
-      Last        : Stream_Element_Offset;
-      Selector    : Selector_Type;
-      R_Set       : Socket_Set_Type;
-      W_Set       : Socket_Set_Type;
-      Status_Sel  : Selector_Status;
+      To_Read    : constant Natural := Natural'Min (Max_Length, Buffer'Length);
+      Selector   : Selector_Type;
+      Sel_Open   : Boolean := False;
+      R_Set      : Socket_Set_Type;
+      W_Set      : Socket_Set_Type;
+      Status_Sel : Selector_Status;
       Timeout_Dur : constant Duration := Duration (Timeout_Ms) / 1000.0;
    begin
       Buffer := [others => 0];
 
-      if Conn.Current_State /= Connected then
+      if Conn.Current_State /= Connected or else To_Read = 0 then
          return 0;
       end if;
 
       --  Use selector for timeout
       Create_Selector (Selector);
+      Sel_Open := True;
       Empty (R_Set);
       Empty (W_Set);
       Set (R_Set, Conn.Socket);
 
       Check_Selector (Selector, R_Set, W_Set, Status_Sel, Timeout_Dur);
       Close_Selector (Selector);
+      Sel_Open := False;
 
       if Status_Sel = Expired then
          return 0;  --  Timeout
       end if;
 
       if Status_Sel = Completed and then Is_Set (R_Set, Conn.Socket) then
-         Receive_Socket (Conn.Socket, Recv_Buffer, Last);
+         declare
+            Recv_Buffer : Stream_Element_Array (1 .. Stream_Element_Offset (To_Read));
+            Last        : Stream_Element_Offset;
+         begin
+            Receive_Socket (Conn.Socket, Recv_Buffer, Last);
 
-         if Last < 1 then
-            --  Connection closed by peer
-            Disconnect (Conn);
-            return 0;
-         end if;
+            if Last < 1 then
+               --  Connection closed by peer
+               Disconnect (Conn);
+               return 0;
+            end if;
 
-         --  Convert from stream elements
-         for I in 1 .. Last loop
-            Buffer (Buffer'First + Natural (I) - 1) := Byte (Recv_Buffer (I));
-         end loop;
+            for I in 1 .. Last loop
+               Buffer (Buffer'First + Natural (I) - 1) := Byte (Recv_Buffer (I));
+            end loop;
 
-         return Natural (Last);
+            return Natural (Last);
+         end;
       end if;
 
       return 0;
    exception
       when Socket_Error =>
+         if Sel_Open then
+            begin
+               Close_Selector (Selector);
+            exception
+               when Socket_Error => null;  --  adalang-analyzer: ignore Empty_Exception_Handler -- rationale: best-effort selector cleanup
+            end;
+         end if;
          Disconnect (Conn);
          return 0;
    end Receive;
@@ -278,6 +431,7 @@ package body Ada_Modbus.Transport.TCP is
       Timeout_Ms : Natural;
       Result     : out Status)
    is
+      Deadline    : constant Time := Clock + Milliseconds (Timeout_Ms);
       Header      : Byte_Array (0 .. 5);
       Header_Recv : Natural;
       Data_Length : Natural;
@@ -286,25 +440,49 @@ package body Ada_Modbus.Transport.TCP is
       Buffer := [others => 0];
       Length := 0;
 
-      --  Receive MBAP header (6 bytes: Trans ID + Proto ID + Length)
-      Header_Recv := Receive (Conn, Header, 6, Timeout_Ms);
-
-      if Header_Recv < 6 then
-         Result := Timeout;
+      if Buffer'Length < 8 then
+         Result := Buffer_Too_Small;
          return;
       end if;
 
-      --  Extract length from header (bytes 4-5, big endian)
-      Data_Length := Natural (Header (4)) * 256 + Natural (Header (5));
+      --  Receive MBAP header (6 bytes: Trans ID + Proto ID + Length)
+      Recv_Exact (Conn, Header, Deadline, Header_Recv);
 
-      --  Receive remaining data (Unit ID + PDU)
+      if Header_Recv < 6 then
+         Result := (if Conn.Current_State /= Connected then Frame_Error else Timeout);
+         return;
+      end if;
+
+      --  Validate MBAP Protocol ID (must be 0x0000 for Modbus TCP)
+      if Header (2) /= 0 or else Header (3) /= 0 then
+         Disconnect (Conn);
+         Result := Frame_Error;
+         return;
+      end if;
+
+      --  Extract and validate length from header (bytes 4-5, big endian)
+      Data_Length := Natural (Header (4)) * 256 + Natural (Header (5));
+      if Data_Length < 2 or else Data_Length > 254 then
+         Disconnect (Conn);
+         Result := Frame_Error;
+         return;
+      end if;
+
+      if 6 + Data_Length > Buffer'Length then
+         --  6 header bytes already consumed from stream; disconnect to prevent desync
+         Disconnect (Conn);
+         Result := Buffer_Too_Small;
+         return;
+      end if;
+
+      --  Receive remaining data (Unit ID + PDU) within the same timeout budget
       declare
          Data_Buffer : Byte_Array (0 .. Data_Length - 1);
       begin
-         Data_Recv := Receive (Conn, Data_Buffer, Data_Length, Timeout_Ms);
+         Recv_Exact (Conn, Data_Buffer, Deadline, Data_Recv);
 
          if Data_Recv < Data_Length then
-            Result := Timeout;
+            Result := (if Conn.Current_State /= Connected then Frame_Error else Timeout);
             return;
          end if;
 

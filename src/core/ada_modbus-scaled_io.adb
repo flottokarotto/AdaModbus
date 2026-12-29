@@ -20,6 +20,36 @@ is
       function To_Record is new Ada.Unchecked_Conversion
         (Source => Float_Fields, Target => Scaled_Record);
 
+      ----------------------------
+      -- Min_Required_Registers --
+      ----------------------------
+
+      function Min_Required_Registers return Natural is
+         Max_Len : Natural := 0;
+      begin
+         for I in Fields'Range loop
+            declare
+               F      : Field_Descriptor renames Fields (I);
+               Needed : Natural;
+            begin
+               if F.Kind in Raw_U32 | SF_U32 | Factor_U32 then
+                  Needed := F.Reg + 2;
+               else
+                  Needed := F.Reg + 1;
+               end if;
+               if Needed > Max_Len then
+                  Max_Len := Needed;
+               end if;
+               if F.Kind in SF_U16 | SF_S16 | SF_U32 then
+                  if F.SF_Reg + 1 > Max_Len then
+                     Max_Len := F.SF_Reg + 1;
+                  end if;
+               end if;
+            end;
+         end loop;
+         return Max_Len;
+      end Min_Required_Registers;
+
       ----------------------
       -- From_Registers  --
       ----------------------
@@ -30,7 +60,7 @@ is
            Utilities.Big_Endian) return Scaled_Record
       is
          use Scaling;
-         Result : Float_Fields;
+         Result : Float_Fields := [others => 0.0];
       begin
          for I in Fields'Range loop
             declare

@@ -20,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <signal.h>
-#include "../c_api/ada_modbus.h"
+#include "ada_modbus.h"
 
 /* Default settings */
 #define DEFAULT_PORT 1502
@@ -364,7 +364,6 @@ int main(int argc, char* argv[]) {
     if (status != MODBUS_SUCCESS) {
         const char* err = modbus_tcp_last_error(g_server);
         printf("Failed to start server: %s\n", err);
-        free((void*)err);
         modbus_tcp_destroy(g_server);
         modbus_slave_destroy(slave);
         return 1;

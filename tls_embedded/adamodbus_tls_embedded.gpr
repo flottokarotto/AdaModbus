@@ -43,14 +43,12 @@ library project Adamodbus_TLS_Embedded is
          Build_Switches :=
            ("-Os",
             "-fno-tree-vrp",
-            "-gnatn",
-            "-gnatp");
+            "-gnatn");
       when "optimize" =>
          Build_Switches :=
            ("-O2",
             "-fno-tree-vrp",
-            "-gnatn",
-            "-gnatp");
+            "-gnatn");
       when "debug" =>
          Build_Switches :=
            ("-g",

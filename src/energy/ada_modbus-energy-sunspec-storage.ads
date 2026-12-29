@@ -4,6 +4,8 @@
 --
 --  Model 124: Basic Storage Controls
 --  Controls battery storage system charge/discharge operations.
+--
+--  Register offsets validated against official SunSpec model_124.json.
 
 with Ada_Modbus.Protocol;
 
@@ -11,28 +13,36 @@ package Ada_Modbus.Energy.SunSpec.Storage
   with SPARK_Mode => On
 is
 
-   --  Model 124 register offsets (after 2-reg header)
-   Reg_Max_Charge_Rate    : constant := 2;   --  Max charge rate (W)
-   Reg_Max_Charge_Rate_SF : constant := 3;   --  Scale factor
-   Reg_Max_Discharge_Rate : constant := 4;   --  Max discharge rate (W)
-   Reg_Max_Discharge_SF   : constant := 5;   --  Scale factor
-   Reg_Stored_Energy      : constant := 6;   --  Stored energy (Wh)
-   Reg_Stored_Energy_SF   : constant := 7;   --  Scale factor
-   Reg_Capacity           : constant := 8;   --  Usable capacity (Wh)
-   Reg_Capacity_SF        : constant := 9;   --  Scale factor
-   Reg_SOC                : constant := 10;  --  State of Charge (%)
-   Reg_SOC_SF             : constant := 11;  --  Scale factor
-   Reg_SOH                : constant := 12;  --  State of Health (%)
-   Reg_SOH_SF             : constant := 13;  --  Scale factor
-   Reg_Status             : constant := 14;  --  Storage status
-   Reg_Charge_Status      : constant := 15;  --  Charge status
+   --  SunSpec Model 124: Basic Storage Controls
+   --  Total registers: 26 (header: 2, data: 24)
+   Model_124_Data_Length : constant := 24;
 
-   --  Writable control registers
-   Reg_InOut_Ctrl         : constant := 16;  --  Charge/Discharge control
-   Reg_InOut_Power        : constant := 17;  --  Target power (W)
-   Reg_InOut_Power_SF     : constant := 18;  --  Scale factor
+   Reg_WChaMax           : constant := 2;   --  Max charge/discharge power (W)
+   Reg_WChaGra           : constant := 3;   --  Max charge gradient (% WChaMax/sec)
+   Reg_WDisChaGra        : constant := 4;   --  Max discharge gradient (% WChaMax/sec)
+   Reg_StorCtl_Mod       : constant := 5;   --  Storage control mode (bitfield16)
+   Reg_VAChaMax          : constant := 6;   --  Max charging VA
+   Reg_MinRsvPct         : constant := 7;   --  Min reserve percentage (%)
+   Reg_ChaState          : constant := 8;   --  State of Charge (%)
+   Reg_StorAval          : constant := 9;   --  Available storage (AH)
+   Reg_InBatV            : constant := 10;  --  Internal battery voltage (V)
+   Reg_ChaSt             : constant := 11;  --  Charge status (enum16)
+   Reg_OutWRte           : constant := 12;  --  Discharge rate (% WChaMax, int16)
+   Reg_InWRte            : constant := 13;  --  Charge rate (% WChaMax, int16)
+   Reg_InOutWRte_WinTms  : constant := 14;  --  Rate change window (secs)
+   Reg_InOutWRte_RvrtTms : constant := 15;  --  Revert timeout (secs)
+   Reg_InOutWRte_RmpTms  : constant := 16;  --  Ramp time (secs)
+   Reg_ChaGriSet         : constant := 17;  --  Grid charging allowed (enum16)
+   Reg_WChaMax_SF        : constant := 18;  --  WChaMax scale factor
+   Reg_WChaDisChaGra_SF  : constant := 19;  --  WChaGra / WDisChaGra SF
+   Reg_VAChaMax_SF       : constant := 20;  --  VAChaMax scale factor
+   Reg_MinRsvPct_SF      : constant := 21;  --  MinRsvPct scale factor
+   Reg_ChaState_SF       : constant := 22;  --  ChaState scale factor
+   Reg_StorAval_SF       : constant := 23;  --  StorAval scale factor
+   Reg_InBatV_SF         : constant := 24;  --  InBatV scale factor
+   Reg_InOutWRte_SF      : constant := 25;  --  OutWRte / InWRte scale factor
 
-   --  Storage status values
+   --  Charge status values (ChaSt enum16)
    type Storage_Status is
      (Off,
       Empty,
@@ -42,76 +52,65 @@ is
       Holding,
       Testing);
 
-   --  Charge control modes
+   --  Storage control mode (StorCtl_Mod bitfield16)
    type Charge_Control is
      (Off,
       Charge,
-      Discharge);
+      Discharge,
+      Charge_And_Discharge);
 
-   --  Storage measurements
+   --  Storage measurements (decoded from Model 124)
    type Storage_Data is record
-      Max_Charge_W     : Float;   --  Maximum charge power (W)
-      Max_Discharge_W  : Float;   --  Maximum discharge power (W)
-      Stored_Wh        : Float;   --  Current stored energy (Wh)
-      Capacity_Wh      : Float;   --  Total usable capacity (Wh)
-      SOC_Percent      : Float;   --  State of charge (%)
-      SOH_Percent      : Float;   --  State of health (%)
-      Status           : Storage_Status;
+      Max_Charge_W       : Float;           --  WChaMax (W)
+      Min_Reserve_Pct    : Float;           --  MinRsvPct (%)
+      SOC_Percent        : Float;           --  ChaState (%)
+      Available_Ah       : Float;           --  StorAval (AH)
+      Battery_Voltage_V  : Float;           --  InBatV (V)
+      Discharge_Rate_Pct : Float;           --  OutWRte (% WChaMax)
+      Charge_Rate_Pct    : Float;           --  InWRte (% WChaMax)
+      Status             : Storage_Status;  --  ChaSt
    end record;
 
-   --  Read storage status (SOC, SOH, status)
-   --  Reads registers 10-15 (6 registers)
-   procedure Encode_Read_Status_Request
-     (Base_Address  : Register_Address;
-      Model_Offset  : Register_Address;
-      Buffer        : out Protocol.PDU_Buffer;
-      Length        : out Natural)
+   --  Read complete Model 124 data block (24 registers starting at offset 2)
+   procedure Encode_Read_Storage_Request
+     (Base_Address : Register_Address;
+      Model_Offset : Register_Address;
+      Buffer       : out Protocol.PDU_Buffer;
+      Length       : out Natural)
      with Post => Length <= Protocol.Max_PDU_Size;
 
-   --  Decode storage status
-   procedure Decode_Status_Response
-     (Buffer      : Protocol.PDU_Buffer;
-      Length      : Natural;
-      SOC_Percent : out Float;
-      SOH_Percent : out Float;
-      Status      : out Storage_Status;
-      Result      : out Ada_Modbus.Status)
+   --  Decode Model 124 registers (data block starting at offset 2, 24 regs)
+   procedure Decode_Storage_Registers
+     (Regs : Register_Array;
+      Data : out Storage_Data)
+     with Pre => Regs'Length >= Model_124_Data_Length
+                 and then Regs'First <= Natural'Last - Model_124_Data_Length;
+
+   --  Decode Model 124 PDU response
+   procedure Decode_Storage_Response
+     (Buffer : Protocol.PDU_Buffer;
+      Length : Natural;
+      Data   : out Storage_Data;
+      Result : out Ada_Modbus.Status)
      with Pre => Length <= Protocol.Max_PDU_Size;
 
-   --  Read capacity info (max rates, capacity)
-   --  Reads registers 2-9 (8 registers)
-   procedure Encode_Read_Capacity_Request
-     (Base_Address  : Register_Address;
-      Model_Offset  : Register_Address;
-      Buffer        : out Protocol.PDU_Buffer;
-      Length        : out Natural)
-     with Post => Length <= Protocol.Max_PDU_Size;
-
-   --  Decode capacity info
-   procedure Decode_Capacity_Response
-     (Buffer          : Protocol.PDU_Buffer;
-      Length          : Natural;
-      Max_Charge_W    : out Float;
-      Max_Discharge_W : out Float;
-      Stored_Wh       : out Float;
-      Capacity_Wh     : out Float;
-      Result          : out Ada_Modbus.Status)
-     with Pre => Length <= Protocol.Max_PDU_Size;
-
-   --  Set charge/discharge mode
+   --  Set StorCtl_Mod bitfield16 register (FC 06 at offset 5)
    procedure Encode_Set_Control_Request
-     (Mode   : Charge_Control;
-      Buffer : out Protocol.PDU_Buffer;
-      Length : out Natural)
+     (Base_Address : Register_Address;
+      Model_Offset : Register_Address;
+      Mode         : Charge_Control;
+      Buffer       : out Protocol.PDU_Buffer;
+      Length       : out Natural)
      with Post => Length <= Protocol.Max_PDU_Size;
 
-   --  Set charge/discharge power (positive = charge, negative = discharge)
+   --  Set OutWRte/InWRte charge/discharge rate percent (FC 16 at offset 12)
+   --  Positive = charge (InWRte), Negative = discharge (OutWRte), 0 = stop
    procedure Encode_Set_Power_Request
-     (Base_Address  : Register_Address;
-      Model_Offset  : Register_Address;
-      Power_W       : Integer;
-      Buffer        : out Protocol.PDU_Buffer;
-      Length        : out Natural)
+     (Base_Address : Register_Address;
+      Model_Offset : Register_Address;
+      Power_Pct    : Integer;
+      Buffer       : out Protocol.PDU_Buffer;
+      Length       : out Natural)
      with Post => Length <= Protocol.Max_PDU_Size;
 
 end Ada_Modbus.Energy.SunSpec.Storage;

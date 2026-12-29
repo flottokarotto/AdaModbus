@@ -348,13 +348,103 @@ procedure Test_TLS is
          Verify_Peer      => False);
 
       Listen (Server, 18806, Cfg, Res);
-      Report ("Accept timeout - server listen", Res = Success, Last_Error (Server));
+      Report ("Accept timeout - server listen", Res = Success and then State (Server) = Listening, Last_Error (Server));
       if Res = Success then
          Accept_Connection (Server, Client, 150, Res);
          Report ("Accept timeout - returns Timeout", Res = Timeout);
          Close_Server (Server);
       end if;
    end Test_Accept_Timeout;
+
+   procedure Test_Listen_Requires_CA_For_MTLS is
+      Server : TLS_Connection;
+      Cfg    : TLS_Config;
+      Res    : Status;
+   begin
+      Put_Line ("Test: Listen Rejects Verify_Peer Without CA_File");
+
+      Cfg :=
+        (Certificate_File => To_Unbounded_String (Cert_Dir & "server.crt"),
+         Private_Key_File => To_Unbounded_String (Cert_Dir & "server.key"),
+         CA_File          => Null_Unbounded_String,
+         Verify_Peer      => True);
+
+      Listen (Server, 18808, Cfg, Res);
+      Report
+        ("Listen Verify_Peer without CA_File rejected",
+         Res = Frame_Error and then State (Server) = Error);
+      Close_Server (Server);
+   end Test_Listen_Requires_CA_For_MTLS;
+
+   procedure Test_Receive_Buffer_Too_Small is
+      Srv_Task   : Modbus_TLS_Server_Task;
+      Srv_Status : Status;
+      Conn       : TLS_Connection;
+      Cfg        : TLS_Config;
+      Res        : Status;
+      PDU_Buf    : PDU_Buffer;
+      PDU_Len    : Natural;
+      ADU_Buf    : ADU_Buffer;
+      ADU_Len    : Natural;
+      Small_Buf  : Byte_Array (0 .. 6);
+      Full_Buf   : Byte_Array (0 .. Max_ADU_Size - 1);
+      Resp_Len   : Natural;
+   begin
+      Put_Line ("Test: Receive_Frame Buffer_Too_Small Preserves Session");
+
+      Srv_Task.Start (Port => 18809, Verify_Peer => False);
+      Srv_Task.Wait_Listening (Srv_Status);
+      Report ("Small buffer - server listen", Srv_Status = Success);
+      if Srv_Status /= Success then
+         Srv_Task.Wait_Done;
+         return;
+      end if;
+
+      Cfg :=
+        (Certificate_File => Null_Unbounded_String,
+         Private_Key_File => Null_Unbounded_String,
+         CA_File          => To_Unbounded_String (Cert_Dir & "ca.crt"),
+         Verify_Peer      => True);
+
+      Connect (Conn, "127.0.0.1", 18809, Cfg, 5000, Res);
+      Report ("Small buffer - client connect", Res = Success, Last_Error (Conn));
+      if Res /= Success then
+         Srv_Task.Wait_Done;
+         return;
+      end if;
+
+      Encode_Read_Registers_Request
+        (Buffer        => PDU_Buf,
+         Length        => PDU_Len,
+         FC            => FC_Read_Holding_Registers,
+         Start_Address => 0,
+         Quantity      => 3);
+      Build_Frame
+        (ADU         => ADU_Buf,
+         ADU_Length  => ADU_Len,
+         Transaction => 9,
+         Unit        => 1,
+         PDU         => PDU_Buf,
+         PDU_Length  => PDU_Len);
+
+      Send_Frame (Conn, ADU_Buf (0 .. ADU_Len - 1), Res);
+      Report ("Small buffer - send request", Res = Success, Last_Error (Conn));
+      if Res = Success then
+         Receive_Frame (Conn, Small_Buf, Resp_Len, 5000, Res);
+         Report
+           ("Small buffer - returns Buffer_Too_Small & stays Connected",
+            Res = Buffer_Too_Small and then State (Conn) = Connected);
+
+         Receive_Frame (Conn, Full_Buf, Resp_Len, 5000, Res);
+         Report
+           ("Small buffer - retry with full buffer succeeds",
+            Res = Success and then Resp_Len = 15,
+            Last_Error (Conn));
+      end if;
+
+      Disconnect (Conn);
+      Srv_Task.Wait_Done;
+   end Test_Receive_Buffer_Too_Small;
 
 begin
    Put_Line ("===========================================");
@@ -427,6 +517,12 @@ begin
    Put_Line ("");
 
    Test_Accept_Timeout;
+   Put_Line ("");
+
+   Test_Listen_Requires_CA_For_MTLS;
+   Put_Line ("");
+
+   Test_Receive_Buffer_Too_Small;
    Put_Line ("");
 
    Put_Line ("===========================================");

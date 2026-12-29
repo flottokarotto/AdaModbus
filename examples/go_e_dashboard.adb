@@ -123,16 +123,17 @@ procedure Go_E_Dashboard is
       return Result = Success;
    end Read_Holding_Regs;
 
-   --  Write single register (FC 06)
+   --  Write single register via FC 16 (required by go-e Charger)
    function Write_Reg
      (Slave   : Unit_Id;
       Address : Register_Address;
       Value   : Register_Value) return Boolean
    is
       Result : Status;
+      Values : constant Register_Array (0 .. 0) := [0 => Value];
    begin
-      Result := Modbus_Master.Write_Single_Register
-        (Ctx, Slave, Address, Value);
+      Result := Modbus_Master.Write_Multiple_Registers
+        (Ctx, Slave, Address, Values);
       return Result = Success;
    end Write_Reg;
 

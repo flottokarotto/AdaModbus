@@ -1,0 +1,30 @@
+--  GPRbuild project for AdaModbus C API tests
+
+with "../../adamodbus.gpr";
+
+project C_API_Tests is
+
+   for Languages use ("C");
+   for Source_Dirs use (".", "../../src/c_api");
+   for Object_Dir use "../../obj/c_api_tests";
+   for Exec_Dir use "../../bin";
+
+   for Main use ("test_c_api.c");
+
+   package Compiler is
+      for Default_Switches ("C") use
+        ("-Wall", "-Wextra", "-Wpedantic", "-Werror",
+         "-g", "-Og",
+         "-std=c11",
+         "-D_POSIX_C_SOURCE=200809L");
+   end Compiler;
+
+   package Linker is
+      for Default_Switches ("C") use ("-lpthread");
+   end Linker;
+
+   package Builder is
+      for Switches ("Ada") use ("-j0");
+   end Builder;
+
+end C_API_Tests;

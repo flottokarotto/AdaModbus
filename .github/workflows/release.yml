@@ -15,8 +15,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: true
 
       - name: Setup Alire
         uses: alire-project/setup-alire@v3
@@ -46,17 +44,20 @@ jobs:
           Copy-Item bin/*.exe release/windows-x64/bin/
           Copy-Item src/c_api/*.h release/windows-x64/c-api/include/
           Copy-Item lib/libadamodbus.a release/windows-x64/c-api/lib/
+          Copy-Item LICENSE, NOTICE, THIRD_PARTY_LICENSES.txt release/windows-x64/
           Compress-Archive -Path release/windows-x64/* -DestinationPath "adamodbus-$version-windows-x64.zip"
 
-          # Ada library
+          # Ada library (include generic .adb bodies so consumers can instantiate them)
           New-Item -ItemType Directory -Force -Path release/ada-lib/lib
           New-Item -ItemType Directory -Force -Path release/ada-lib/include
           Copy-Item lib/libadamodbus.a release/ada-lib/lib/
           Copy-Item lib/*.ali release/ada-lib/lib/
           Get-ChildItem -Path src/core -Filter *.ads | Copy-Item -Destination release/ada-lib/include/
-          Get-ChildItem -Path src/transport -Filter *.ads | Copy-Item -Destination release/ada-lib/include/
+          Get-ChildItem -Path src/transport -Filter *.ads -Exclude *lwip* | Copy-Item -Destination release/ada-lib/include/
           Get-ChildItem -Path src/energy -Filter *.ads | Copy-Item -Destination release/ada-lib/include/
           Get-ChildItem -Path src/c_api -Filter *.ads -ErrorAction SilentlyContinue | Copy-Item -Destination release/ada-lib/include/
+          Copy-Item src/core/ada_modbus-master.adb, src/core/ada_modbus-master-async.adb, src/core/ada_modbus-slave_generic.adb, src/core/ada_modbus-record_io.adb, src/core/ada_modbus-scaled_io.adb, src/energy/ada_modbus-energy-sg_ready.adb, src/energy/ada_modbus-energy-grid_control.adb release/ada-lib/include/
+          Copy-Item LICENSE, NOTICE, THIRD_PARTY_LICENSES.txt release/ada-lib/
           Write-Host "Ada include files:"
           Get-ChildItem release/ada-lib/include/
           Compress-Archive -Path release/ada-lib/* -DestinationPath "adamodbus-$version-ada-windows-x64.zip"
@@ -96,23 +97,28 @@ jobs:
           VERSION="${VERSION#v}"
 
           # Ada library (embedded build outputs to lib/embedded)
+          # Include generic .adb bodies and transport spec for full usability
           mkdir -p release/arm-ada/lib release/arm-ada/include
           cp lib/embedded/libadamodbus.a release/arm-ada/lib/
           cp lib/embedded/*.ali release/arm-ada/lib/
           cp src/core/*.ads release/arm-ada/include/
           cp src/energy/*.ads release/arm-ada/include/
-
-          # C API (same library, different headers)
-          mkdir -p release/arm-c/lib release/arm-c/include
-          cp lib/embedded/libadamodbus.a release/arm-c/lib/
-          cp src/c_api/*.h release/arm-c/include/
+          cp src/transport/ada_modbus-transport.ads release/arm-ada/include/
+          cp src/core/ada_modbus-master.adb \
+             src/core/ada_modbus-master-async.adb \
+             src/core/ada_modbus-slave_generic.adb \
+             src/core/ada_modbus-record_io.adb \
+             src/core/ada_modbus-scaled_io.adb \
+             src/energy/ada_modbus-energy-sg_ready.adb \
+             src/energy/ada_modbus-energy-grid_control.adb \
+             release/arm-ada/include/
+          cp LICENSE NOTICE THIRD_PARTY_LICENSES.txt release/arm-ada/
 
           echo "ARM Ada library contents:"
           ls -la release/arm-ada/lib/
           ls -la release/arm-ada/include/
 
-          cd release/arm-ada && zip -r "../../adamodbus-$VERSION-arm-cortexm4-ada.zip" lib include
-          cd ../arm-c && zip -r "../../adamodbus-$VERSION-arm-cortexm4-c.zip" lib include
+          cd release/arm-ada && zip -r "../../adamodbus-$VERSION-arm-cortexm4-ada.zip" lib include LICENSE NOTICE THIRD_PARTY_LICENSES.txt
 
       - name: Upload ARM artifacts
         uses: actions/upload-artifact@v4
@@ -143,12 +149,17 @@ jobs:
         run: |
           VERSION="${{ github.ref_name }}"
           VERSION="${VERSION#v}"
-          # Extract section for this version from CHANGELOG.md
-          awk "/## \[$VERSION\]/{flag=1; next} /## \[/{flag=0} flag" CHANGELOG.md > release_notes.md
+          # Extract section for this version from CHANGELOG.md (literal prefix match)
+          awk -v header="## [$VERSION]" '
+            index($0, header) == 1 { flag=1; next }
+            flag && index($0, "## [") == 1 { flag=0 }
+            flag { print }
+          ' CHANGELOG.md > release_notes.md
+          test -s release_notes.md || { echo "ERROR: Empty release notes for version $VERSION"; exit 1; }
           cat release_notes.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           files: "*.zip"
           body_path: release_notes.md

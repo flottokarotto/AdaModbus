@@ -45,16 +45,42 @@ is
       State_Val : constant Natural := Natural (Regs (Base + Reg_State - 2));
       ChSt_Val  : constant Natural := Natural (Regs (Base + Reg_ChaSt - 2));
       NCyc_Hi, NCyc_Lo : Register_Value;
-      Evt1_Hi   : Register_Value;
+      Evt1_Hi, Evt1_Lo : Register_Value;
+      Evt1             : Interfaces.Unsigned_32;
    begin
       --  Ratings
-      Data.Capacity_Ah := Apply_Scale (Regs (Base + Reg_AHRtg - 2), SF.Ah_SF);
-      Data.Capacity_Wh := Apply_Scale (Regs (Base + Reg_WHRtg - 2), SF.Wh_SF);
-      Data.Max_Charge_W := Apply_Scale (Regs (Base + Reg_WChaRteMax - 2), SF.WRate_SF);
-      Data.Max_Discharge_W := Apply_Scale (Regs (Base + Reg_WDisChaRteMax - 2), SF.WRate_SF);
+      if Is_Implemented (Regs (Base + Reg_AHRtg - 2)) then
+         Data.Capacity_Ah := Apply_Scale (Regs (Base + Reg_AHRtg - 2), SF.Ah_SF);
+      else
+         Data.Capacity_Ah := 0.0;
+      end if;
+
+      if Is_Implemented (Regs (Base + Reg_WHRtg - 2)) then
+         Data.Capacity_Wh := Apply_Scale (Regs (Base + Reg_WHRtg - 2), SF.Wh_SF);
+      else
+         Data.Capacity_Wh := 0.0;
+      end if;
+
+      if Is_Implemented (Regs (Base + Reg_WChaRteMax - 2)) then
+         Data.Max_Charge_W :=
+           Apply_Scale (Regs (Base + Reg_WChaRteMax - 2), SF.WRate_SF);
+      else
+         Data.Max_Charge_W := 0.0;
+      end if;
+
+      if Is_Implemented (Regs (Base + Reg_WDisChaRteMax - 2)) then
+         Data.Max_Discharge_W :=
+           Apply_Scale (Regs (Base + Reg_WDisChaRteMax - 2), SF.WRate_SF);
+      else
+         Data.Max_Discharge_W := 0.0;
+      end if;
 
       --  State of charge/health
-      Data.SOC_Percent := Apply_Scale (Regs (Base + Reg_SoC - 2), SF.SoC_SF);
+      if Is_Implemented (Regs (Base + Reg_SoC - 2)) then
+         Data.SOC_Percent := Apply_Scale (Regs (Base + Reg_SoC - 2), SF.SoC_SF);
+      else
+         Data.SOC_Percent := 0.0;
+      end if;
 
       if Is_Implemented (Regs (Base + Reg_DoD - 2)) then
          Data.DOD_Percent := Apply_Scale (Regs (Base + Reg_DoD - 2), SF.DoD_SF);
@@ -76,13 +102,31 @@ is
            Interfaces.Shift_Left (Interfaces.Unsigned_32 (NCyc_Hi), 16)
            or Interfaces.Unsigned_32 (NCyc_Lo);
       begin
-         Data.Cycle_Count := Natural (NCyc mod 2**31);
+         if NCyc = 16#FFFF_FFFF# then
+            Data.Cycle_Count := 0;
+         else
+            Data.Cycle_Count := Natural (NCyc mod 2**31);
+         end if;
       end;
 
       --  Measurements
-      Data.Voltage_V := Apply_Scale (Regs (Base + Reg_V - 2), SF.V_SF);
-      Data.Current_A := Apply_Scale_Signed (Regs (Base + Reg_A - 2), SF.A_SF);
-      Data.Power_W := Apply_Scale_Signed (Regs (Base + Reg_W - 2), SF.W_SF);
+      if Is_Implemented (Regs (Base + Reg_V - 2)) then
+         Data.Voltage_V := Apply_Scale (Regs (Base + Reg_V - 2), SF.V_SF);
+      else
+         Data.Voltage_V := 0.0;
+      end if;
+
+      if Is_Implemented_Int16 (Regs (Base + Reg_A - 2)) then
+         Data.Current_A := Apply_Scale_Signed (Regs (Base + Reg_A - 2), SF.A_SF);
+      else
+         Data.Current_A := 0.0;
+      end if;
+
+      if Is_Implemented_Int16 (Regs (Base + Reg_W - 2)) then
+         Data.Power_W := Apply_Scale_Signed (Regs (Base + Reg_W - 2), SF.W_SF);
+      else
+         Data.Power_W := 0.0;
+      end if;
 
       --  Cell voltages
       if Is_Implemented (Regs (Base + Reg_CellVMax - 2)) then
@@ -114,6 +158,7 @@ is
                            when 7      => Battery_Alkaline,
                            when 8      => Battery_ReZn,
                            when 9      => Battery_NaS,
+                           when 10     => Battery_Flow,
                            when 99     => Battery_Other,
                            when others => Battery_Unknown);
 
@@ -127,7 +172,7 @@ is
                             when 6      => State_Suspending,
                             when 7      => State_Charging,
                             when 8      => State_Discharging,
-                            when 10     => State_Fault,
+                            when 99     => State_Fault,
                             when others => State_Unknown);
 
       --  Charge state
@@ -141,9 +186,12 @@ is
                             when 7      => Charge_Testing,
                             when others => Charge_Off);
 
-      --  Check for alarms (Evt1 high word)
+      --  Check for alarms (full 32-bit Evt1 bitfield)
       Evt1_Hi := Regs (Base + Reg_Evt1 - 2);
-      Data.Has_Alarm := Evt1_Hi /= 0;
+      Evt1_Lo := Regs (Base + Reg_Evt1 - 1);
+      Evt1 := Interfaces.Shift_Left (Interfaces.Unsigned_32 (Evt1_Hi), 16)
+              or Interfaces.Unsigned_32 (Evt1_Lo);
+      Data.Has_Alarm := Evt1 /= 0 and then Evt1 /= 16#FFFF_FFFF#;
    end Decode_Battery_Data;
 
 end Ada_Modbus.Energy.SunSpec.Battery;

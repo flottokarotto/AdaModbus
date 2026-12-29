@@ -39,8 +39,9 @@ package body Modbus_TCP_Master is
       ADU_Len       : Natural;
       Resp_Buf      : ADU_Buffer;
       Resp_Len      : Natural;
-      Resp_Trans_Id : Transaction_Id;
-      Resp_Unit_Id  : Unit_Id;
+      Expected_Trans : Transaction_Id;
+      Resp_Trans_Id  : Transaction_Id;
+      Resp_Unit_Id   : Unit_Id;
    begin
       Resp_PDU := [others => 0];
       Resp_PDU_Len := 0;
@@ -51,10 +52,11 @@ package body Modbus_TCP_Master is
       end if;
 
       --  Build MBAP frame
+      Expected_Trans := Next_Transaction;
       Build_Frame
         (ADU        => ADU_Buf,
          ADU_Length  => ADU_Len,
-         Transaction => Next_Transaction,
+         Transaction => Expected_Trans,
          Unit       => Unit,
          PDU        => PDU_Buf,
          PDU_Length  => PDU_Len);
@@ -80,6 +82,15 @@ package body Modbus_TCP_Master is
          PDU        => Resp_PDU,
          PDU_Length  => Resp_PDU_Len,
          Result     => Result);
+
+      if Result /= Success then
+         return;
+      end if;
+
+      if Resp_Trans_Id /= Expected_Trans or else Resp_Unit_Id /= Unit then
+         Result := Invalid_Response;
+         return;
+      end if;
    end Transact;
 
    --  Internal helper for FC 03 / FC 04
@@ -101,6 +112,11 @@ package body Modbus_TCP_Master is
       Values := [others => 0];
       Count := 0;
 
+      if Values'Length < Natural (Quantity) then
+         Result := Buffer_Too_Small;
+         return;
+      end if;
+
       --  Encode request PDU
       Encode_Read_Registers_Request
         (Buffer        => PDU_Buf,
@@ -121,9 +137,13 @@ package body Modbus_TCP_Master is
       Decode_Read_Registers_Response
         (Buffer   => Resp_PDU,
          Length   => Resp_PDU_Len,
-         Values   => Values,
+         Values   => Values (Values'First .. Values'First + Natural (Quantity) - 1),
          Count    => Count,
          Response => Result);
+
+      if Result = Success and then Count /= Natural (Quantity) then
+         Result := Invalid_Response;
+      end if;
    end Read_Registers_Internal;
 
    ----------------------------
@@ -213,6 +233,12 @@ package body Modbus_TCP_Master is
          Address  => Resp_Addr,
          Value    => Resp_Value,
          Response => Result);
+
+      if Result = Success
+        and then (Resp_Addr /= Address or else Resp_Value /= Value)
+      then
+         Result := Invalid_Response;
+      end if;
    end Write_Single_Register;
 
    --------------------------------
@@ -233,6 +259,11 @@ package body Modbus_TCP_Master is
       Resp_Addr    : Register_Address;
       Resp_Qty     : Natural;
    begin
+      if Values'Length not in 1 .. 123 then
+         Result := Invalid_Request;
+         return;
+      end if;
+
       Encode_Write_Multiple_Registers_Request
         (Buffer        => PDU_Buf,
          Length        => PDU_Len,
@@ -252,6 +283,12 @@ package body Modbus_TCP_Master is
          Start_Address => Resp_Addr,
          Quantity      => Resp_Qty,
          Response      => Result);
+
+      if Result = Success
+        and then (Resp_Addr /= Start_Address or else Resp_Qty /= Values'Length)
+      then
+         Result := Invalid_Response;
+      end if;
    end Write_Multiple_Registers;
 
 end Modbus_TCP_Master;

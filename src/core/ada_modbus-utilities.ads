@@ -26,10 +26,10 @@ is
    --  32-bit word order for combining two 16-bit registers
    --  Different devices use different conventions:
    type Word_Order is
-     (Big_Endian,      --  ABCD: High word first (SunSpec, Modbus standard)
-      Little_Endian,   --  DCBA: Low word first
-      Mid_Big_Endian,  --  BADC: High word first, bytes swapped
-      Mid_Little_Endian); --  CDAB: Low word first, bytes swapped (common)
+     (Big_Endian,         --  ABCD: High word first (SunSpec, Modbus standard)
+      Little_Endian,      --  DCBA: Low word first, bytes swapped
+      Mid_Big_Endian,     --  BADC: High word first, bytes swapped
+      Mid_Little_Endian); --  CDAB: Low word first (common)
 
    --  Combine two registers into 32-bit value
    function To_Unsigned_32
@@ -52,6 +52,12 @@ is
 
    --  IEEE 754 Single-Precision Float (32-bit)
    subtype IEEE_Float_32 is Interfaces.IEEE_Float_32;
+
+   --  Check whether two registers form a finite IEEE 754 Float32 (not NaN/Inf)
+   function Is_Valid_Float_32
+     (High_Word : Register_Value;
+      Low_Word  : Register_Value;
+      Order     : Word_Order := Big_Endian) return Boolean;
 
    --  Combine two registers into IEEE Float32
    function To_Float_32

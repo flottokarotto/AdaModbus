@@ -35,9 +35,12 @@ jobs:
       - name: Build and test
         run: |
           alr toolchain --select gnat_native^15 gprbuild
+          alr build -- -XADAMODBUS_BUILD_MODE=release
           alr build
           alr exec -- gprbuild -P tests/aunit_tests.gpr -XAUNIT_RUNTIME=full -XCOVERAGE=enabled
           ./bin/test_runner
+          alr exec -- gprbuild -P tests/c_api/c_api_tests.gpr
+          ./bin/test_c_api
 
       - name: Coverage
         run: |
@@ -59,8 +62,11 @@ jobs:
         run: |
           python3 tools/sunspec_codegen.py --validate 1 src/energy/ada_modbus-energy-sunspec-common.ads
           python3 tools/sunspec_codegen.py --validate 103 src/energy/ada_modbus-energy-sunspec-inverter.ads
-          python3 tools/sunspec_codegen.py --validate 124 src/energy/ada_modbus-energy-sunspec-storage.ads
-          python3 tools/sunspec_codegen.py --validate 203 src/energy/ada_modbus-energy-sunspec-meter.ads
+          python3 tools/sunspec_codegen.py --validate 120 --strict-names src/energy/ada_modbus-energy-sunspec-nameplate.ads
+          python3 tools/sunspec_codegen.py --validate 121 --strict-names src/energy/ada_modbus-energy-sunspec-settings.ads
+          python3 tools/sunspec_codegen.py --validate 124 --strict-names src/energy/ada_modbus-energy-sunspec-storage.ads
+          python3 tools/sunspec_codegen.py --validate 203 --strict-names src/energy/ada_modbus-energy-sunspec-meter.ads
+          python3 tools/sunspec_codegen.py --validate 802 --strict-names src/energy/ada_modbus-energy-sunspec-battery.ads
           alr exec -- gprbuild -P examples/examples.gpr
 
   integration-tests:
@@ -97,35 +103,54 @@ jobs:
 
       - name: Run Modbus TCP tests
         run: |
-          nohup python3 tests/integration/modbus_simulator.py --port 5020 &
-          sleep 1
+          python3 tests/integration/modbus_simulator.py --port 5020 &
+          SIM_PID=$!
+          trap "kill $SIM_PID 2>/dev/null || true" EXIT
+          python3 -c "import socket, time; s=None
+          for _ in range(50):
+              try:
+                  s = socket.create_connection(('127.0.0.1', 5020), 0.2); s.close(); break
+              except OSError:
+                  time.sleep(0.2)
+          else:
+              raise SystemExit('modbus_simulator did not start on port 5020')"
           alr exec -- gprbuild -P tests/integration/integration_tests.gpr
           ./bin/integration_test_runner
-          pkill -f modbus_simulator.py || true
 
       - name: Run SPARKTLS unit/loopback tests
         run: |
           cd tls && alr exec -- gprbuild -P tests/tls_tests.gpr
           cd .. && ./tls/bin/test_tls
 
-      - name: Run TLS_Embedded native tests (Classic + PQ)
+      - name: Run TLS_Embedded native tests (Classic + ChaCha20 + PQ)
         run: |
           alr exec -- gprbuild -p -P tls_embedded/tests/tls_embedded_tests.gpr \
-            -XTLS_ARCH=host -XADAMODBUS_ARCH=host -XTLS_PQ_KEX=disabled -XTLS_CONTRACTS=enabled
+            -XTLS_ARCH=host -XADAMODBUS_ARCH=host -XTLS_PQ_KEX=disabled -XTLS_BUILD_MODE=debug -XTLS_CONTRACTS=enabled
           ./tls_embedded/bin/test_tls_embedded
           alr exec -- gprbuild -p -P tls_embedded/tests/tls_embedded_tests.gpr \
-            -XTLS_ARCH=host -XADAMODBUS_ARCH=host -XTLS_PQ_KEX=enabled -XTLS_CONTRACTS=disabled
+            -XTLS_ARCH=host -XADAMODBUS_ARCH=host -XTLS_PQ_KEX=disabled -XTLS_CIPHER_AES_GCM=disabled -XTLS_BUILD_MODE=debug -XTLS_CONTRACTS=enabled
+          ./tls_embedded/bin/test_tls_embedded
+          alr exec -- gprbuild -p -P tls_embedded/tests/tls_embedded_tests.gpr \
+            -XTLS_ARCH=host -XADAMODBUS_ARCH=host -XTLS_PQ_KEX=enabled -XTLS_BUILD_MODE=debug -XTLS_CONTRACTS=enabled
           ./tls_embedded/bin/test_tls_embedded
 
       - name: Run TLS tests
         run: |
-          nohup python3 tests/integration/tls_modbus_server.py \
+          python3 tests/integration/tls_modbus_server.py \
             --cert tests/integration/certs/server.crt \
             --key tests/integration/certs/server.key --port 8802 &
-          sleep 1
+          SRV_PID=$!
+          trap "kill $SRV_PID 2>/dev/null || true" EXIT
+          python3 -c "import socket, time; s=None
+          for _ in range(50):
+              try:
+                  s = socket.create_connection(('127.0.0.1', 8802), 0.2); s.close(); break
+              except OSError:
+                  time.sleep(0.2)
+          else:
+              raise SystemExit('tls_modbus_server did not start on port 8802')"
           cd tls && alr exec -- gprbuild -P ../tests/integration/tls_integration_tests.gpr
           cd .. && ./bin/tls_integration_test_runner
-          pkill -f tls_modbus_server.py || true
 
   spark-verify:
     runs-on: ubuntu-latest
@@ -149,13 +174,16 @@ jobs:
 
       - name: SPARK proof
         run: |
+          set -euo pipefail
           alr toolchain --select gnat_native^15 gprbuild
           alr update
           alr --force with gnatprove
           alr exec -- gnatprove -P adamodbus.gpr --mode=prove --level=1 -j0 \
             --report=statistics --output=oneline 2>&1 | tee spark.txt
-          UNPROVEN=$(grep -oP 'Unproved\s+\K\d+' spark.txt || echo "0")
-          [ "$UNPROVEN" -le 5 ] || exit 1
+          grep -qP 'Unproved\s+\d+' spark.txt || { echo "ERROR: Missing Unproved summary in spark.txt"; exit 1; }
+          UNPROVEN=$(grep -oP 'Unproved\s+\K\d+' spark.txt | tail -n 1)
+          echo "Unproved checks: $UNPROVEN"
+          [ "$UNPROVEN" -eq 0 ] || exit 1
 
       - uses: actions/upload-artifact@v4
         if: always()

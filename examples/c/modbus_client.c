@@ -73,19 +73,16 @@ static void print_usage(const char* prog_name) {
  * @param operation Description of the operation that produced this status
  * @return 0 if status is MODBUS_SUCCESS, -1 otherwise
  *
- * Note: modbus_status_string() returns a dynamically allocated string
- * that must be freed by the caller.
+ * Note: modbus_status_string() returns a static string that must NOT be freed.
  */
 static int check_status(modbus_status_t status, const char* operation) {
     const char* msg = modbus_status_string(status);
 
     if (status == MODBUS_SUCCESS) {
         printf("[OK] %s: %s\n", operation, msg);
-        free((void*)msg);
         return 0;
     } else {
         fprintf(stderr, "[ERROR] %s: %s\n", operation, msg);
-        free((void*)msg);
         return -1;
     }
 }
@@ -228,7 +225,6 @@ int main(int argc, char* argv[]) {
         const char* last_error = modbus_tcp_last_error(tcp_handle);
         if (last_error != NULL && strlen(last_error) > 0) {
             fprintf(stderr, "       Details: %s\n", last_error);
-            free((void*)last_error);
         }
         result = 1;
         goto cleanup;

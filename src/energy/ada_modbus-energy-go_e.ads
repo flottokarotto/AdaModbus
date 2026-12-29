@@ -45,8 +45,8 @@ is
    Reg_Power_Factor_L1  : constant Register_Address := 152;  --  30153-30154 (2 regs)
    Reg_Power_Factor_L2  : constant Register_Address := 154;  --  30155-30156 (2 regs)
    Reg_Power_Factor_L3  : constant Register_Address := 156;  --  30157-30158 (2 regs)
-   Reg_Phases           : constant Register_Address := 204;  --  30205
-   Reg_Serial_Number    : constant Register_Address := 303;  --  30304-30309 (6 regs)
+   Reg_Phases           : constant Register_Address := 205;  --  30206
+   Reg_Serial_Number    : constant Register_Address := 304;  --  30305-30310 (6 regs)
 
    --  Holding Registers (40xxx series, read/write with FC 03/06/16)
    Reg_Allow            : constant Register_Address := 200;  --  40201
@@ -113,13 +113,13 @@ is
 
    --  Cable Lock Mode (Reg 40205)
    type Cable_Lock_Mode is
-     (Unlock_Always,     --  0: Always unlocked
-      Lock_While_Car,    --  1: Lock while car connected
-      Lock_Always);      --  2: Always locked
+     (Lock_While_Car,            --  0: Normal (locked while car connected)
+      Auto_Unlock_After_Charge,  --  1: Auto unlock after charging
+      Lock_Always);              --  2: Always locked
    for Cable_Lock_Mode use
-     (Unlock_Always  => 0,
-      Lock_While_Car => 1,
-      Lock_Always    => 2);
+     (Lock_While_Car           => 0,
+      Auto_Unlock_After_Charge => 1,
+      Lock_Always              => 2);
 
    --  Phase Switch Mode (Reg 40333)
    type Phase_Switch_Mode is
@@ -240,47 +240,47 @@ is
       Length : out Natural)
      with Post => Length = 5;
 
-   --  Set charging current (FC 06, volatile - not saved to EEPROM)
+   --  Set charging current (FC 16, volatile - not saved to EEPROM)
    procedure Encode_Set_Ampere_Request
      (Ampere : Charging_Current;
       Buffer : out Protocol.PDU_Buffer;
       Length : out Natural)
-     with Post => Length = 5;
+     with Post => Length = 8;
 
-   --  Set force state (FC 06)
+   --  Set force state (FC 16)
    procedure Encode_Set_Force_State_Request
      (State  : Force_State;
       Buffer : out Protocol.PDU_Buffer;
       Length : out Natural)
-     with Post => Length = 5;
+     with Post => Length = 8;
 
-   --  Set allow charging (FC 06)
+   --  Set allow charging (FC 16)
    procedure Encode_Set_Allow_Request
      (Allow  : Boolean;
       Buffer : out Protocol.PDU_Buffer;
       Length : out Natural)
-     with Post => Length = 5;
+     with Post => Length = 8;
 
-   --  Set cable lock mode (FC 06)
+   --  Set cable lock mode (FC 16)
    procedure Encode_Set_Cable_Lock_Request
      (Mode   : Cable_Lock_Mode;
       Buffer : out Protocol.PDU_Buffer;
       Length : out Natural)
-     with Post => Length = 5;
+     with Post => Length = 8;
 
-   --  Set phase switch mode (FC 06)
+   --  Set phase switch mode (FC 16)
    procedure Encode_Set_Phase_Mode_Request
      (Mode   : Phase_Switch_Mode;
       Buffer : out Protocol.PDU_Buffer;
       Length : out Natural)
-     with Post => Length = 5;
+     with Post => Length = 8;
 
-   --  Set LED brightness (FC 06)
+   --  Set LED brightness (FC 16)
    procedure Encode_Set_LED_Brightness_Request
      (Brightness : LED_Brightness;
       Buffer     : out Protocol.PDU_Buffer;
       Length     : out Natural)
-     with Post => Length = 5;
+     with Post => Length = 8;
 
    ---------------------------
    --  Response Decoding    --
@@ -312,29 +312,28 @@ is
    --  Conversion Helpers  --
    --------------------------
 
-   --  Raw value limits to prevent overflow in conversions
-   subtype Raw_Power_Phase is Natural range 0 .. 21_474_836;   --  * 100 safe
-   subtype Raw_Energy_Value is Natural range 0 .. 21_474_836;  --  * 100 safe
-   subtype Raw_Session_Value is Natural range 0 .. 214_748_364; --  * 10 safe
-
    --  Convert raw power total (0.01W) to Watts
-   function To_Watts (Raw_Power : Natural) return Natural is
-     (Raw_Power / 100);
+   function To_Watts (Raw_Power : Interfaces.Unsigned_32)
+     return Interfaces.Unsigned_32 is
+     (Interfaces."/" (Raw_Power, 100));
 
    --  Convert raw phase power (0.1kW) to Watts
-   function To_Watts_Phase (Raw_Power : Raw_Power_Phase) return Natural is
-     (Raw_Power * 100);
+   function To_Watts_Phase (Raw_Power : Interfaces.Unsigned_32)
+     return Interfaces.Unsigned_64 is
+     (Interfaces."*" (Interfaces.Unsigned_64 (Raw_Power), 100));
 
    --  Convert raw current (0.1A) to Amps (x10 for precision)
    function To_Deciamps (Raw_Current : Natural) return Natural is
      (Raw_Current);
 
    --  Convert raw energy total (0.1kWh) to Wh
-   function To_Wh (Raw_Energy : Raw_Energy_Value) return Natural is
-     (Raw_Energy * 100);
+   function To_Wh (Raw_Energy : Interfaces.Unsigned_32)
+     return Interfaces.Unsigned_64 is
+     (Interfaces."*" (Interfaces.Unsigned_64 (Raw_Energy), 100));
 
    --  Convert session energy (Deka-Watt-Seconds) to Wh
-   function Session_To_Wh (Raw_Session : Raw_Session_Value) return Natural is
-     (Raw_Session * 10 / 3600);
+   function Session_To_Wh (Raw_Session : Interfaces.Unsigned_32)
+     return Interfaces.Unsigned_64 is
+     (Interfaces."/" (Interfaces."*" (Interfaces.Unsigned_64 (Raw_Session), 10), 3600));
 
 end Ada_Modbus.Energy.Go_E;

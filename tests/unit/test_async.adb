@@ -8,6 +8,8 @@ with Interfaces; use Interfaces;
 with Ada_Modbus; use Ada_Modbus;
 with Ada_Modbus.Protocol;
 with Ada_Modbus.Protocol.RTU;
+with Ada_Modbus.Protocol.ASCII;
+with Ada_Modbus.Protocol.TCP;
 with Ada_Modbus.Master;
 with Ada_Modbus.Master.Async;
 
@@ -15,7 +17,6 @@ package body Test_Async is
 
    --  Mock transport state
    Async_Send_Buffer   : Byte_Array (0 .. 511) := [others => 0];
-   pragma Unreferenced (Async_Send_Buffer);  --  Used only for storage
    Async_Send_Length   : Natural := 0;
    Async_Recv_Buffer   : Byte_Array (0 .. 511) := [others => 0];
    Async_Recv_Length   : Natural := 0;
@@ -578,6 +579,128 @@ package body Test_Async is
       Assert (Exception_Callback_Status = Mock_Async.Response_Exception, "Status should be Exception");
    end Test_Exception_Response;
 
+   --  Test: TCP transaction-ID matching & fragmented frame accumulation
+   procedure Test_TCP_Fragmented_And_Tx_Match (T : in out Test_Case'Class);
+   procedure Test_TCP_Fragmented_And_Tx_Match (T : in out Test_Case'Class) is
+      pragma Unreferenced (T);
+      Master_Ctx : Mock_Async_Master.Master_Context;
+      Config     : Mock_Async_Master.Master_Config;
+      Async_Ctx  : Mock_Async.Async_Context;
+      H1, H2     : Mock_Async.Request_Handle;
+      Resp_PDU   : Protocol.PDU_Buffer := [others => 0];
+      Resp_ADU   : Protocol.TCP.ADU_Buffer;
+      Resp_Len   : Natural;
+      OK         : Boolean;
+      Tx1, Tx2   : Protocol.TCP.Transaction_Id;
+   begin
+      Reset_Async_Mocks;
+      Config.Mode := Mock_Async_Master.TCP;
+      Config.Default_Timeout := 1000;
+      Mock_Async_Master.Initialize (Master_Ctx, Config, Test_Async_Transport);
+      Mock_Async.Initialize (Async_Ctx, Master_Ctx);
+
+      OK := Mock_Async.Read_Holding_Registers_Async
+        (Async_Ctx, Slave => 1, Start_Address => 0, Quantity => 1,
+         On_Response => Test_Read_Callback'Access, Handle => H1);
+      Assert (OK, "First TCP async read started");
+      Tx1 := Protocol.TCP.Transaction_Id
+        (Natural (Async_Send_Buffer (0)) * 256 + Natural (Async_Send_Buffer (1)));
+
+      Async_Send_Length := 0;
+      OK := Mock_Async.Read_Holding_Registers_Async
+        (Async_Ctx, Slave => 1, Start_Address => 1, Quantity => 1,
+         On_Response => Test_Read_Callback'Access, Handle => H2);
+      Assert (OK, "Second TCP async read started");
+      Tx2 := Protocol.TCP.Transaction_Id
+        (Natural (Async_Send_Buffer (0)) * 256 + Natural (Async_Send_Buffer (1)));
+
+      --  Reply to SECOND request first, delivered in two TCP fragments!
+      Resp_PDU (0) := 16#03#;
+      Resp_PDU (1) := 2;
+      Resp_PDU (2) := 16#12#;
+      Resp_PDU (3) := 16#34#;
+      Protocol.TCP.Build_Frame (Resp_ADU, Resp_Len, Tx2, 1, Resp_PDU, 4);
+
+      --  Fragment 1: first 4 bytes
+      for I in 0 .. 3 loop
+         Async_Recv_Buffer (I) := Resp_ADU (I);
+      end loop;
+      Async_Recv_Length := 4;
+      Async_Recv_Pos := 0;
+      Async_Recv_Available := True;
+      Mock_Async.Process_Pending (Async_Ctx);
+      Assert (not Callback_Called, "Partial TCP frame must not complete request");
+
+      --  Fragment 2: remaining bytes
+      for I in 4 .. Resp_Len - 1 loop
+         Async_Recv_Buffer (I - 4) := Resp_ADU (I);
+      end loop;
+      Async_Recv_Length := Resp_Len - 4;
+      Async_Recv_Pos := 0;
+      Async_Recv_Available := True;
+      Mock_Async.Process_Pending (Async_Ctx);
+      Assert (Callback_Called, "Completed fragmented TCP frame invokes callback");
+      Assert (Callback_Values (0) = 16#1234#, "Matched Tx2 value should be 0x1234");
+      Assert (Mock_Async.Pending_Count (Async_Ctx) = 1, "Tx1 should still be pending");
+
+      --  Now reply to Tx1
+      Callback_Called := False;
+      Resp_PDU (2) := 16#56#;
+      Resp_PDU (3) := 16#78#;
+      Protocol.TCP.Build_Frame (Resp_ADU, Resp_Len, Tx1, 1, Resp_PDU, 4);
+      for I in 0 .. Resp_Len - 1 loop
+         Async_Recv_Buffer (I) := Resp_ADU (I);
+      end loop;
+      Async_Recv_Length := Resp_Len;
+      Async_Recv_Pos := 0;
+      Async_Recv_Available := True;
+      Mock_Async.Process_Pending (Async_Ctx);
+      Assert (Callback_Called and then Callback_Values (0) = 16#5678#,
+              "Tx1 matched value should be 0x5678");
+      Assert (Mock_Async.Pending_Count (Async_Ctx) = 0, "All pending requests completed");
+   end Test_TCP_Fragmented_And_Tx_Match;
+
+   --  Test: ASCII async round-trip
+   procedure Test_ASCII_Async_Roundtrip (T : in out Test_Case'Class);
+   procedure Test_ASCII_Async_Roundtrip (T : in out Test_Case'Class) is
+      pragma Unreferenced (T);
+      Master_Ctx : Mock_Async_Master.Master_Context;
+      Config     : Mock_Async_Master.Master_Config;
+      Async_Ctx  : Mock_Async.Async_Context;
+      Handle     : Mock_Async.Request_Handle;
+      Resp_PDU   : Protocol.PDU_Buffer := [others => 0];
+      Resp_Frame : Protocol.ASCII.Frame_Buffer;
+      Resp_Len   : Natural;
+      OK         : Boolean;
+   begin
+      Reset_Async_Mocks;
+      Config.Mode := Mock_Async_Master.ASCII;
+      Config.Default_Timeout := 1000;
+      Mock_Async_Master.Initialize (Master_Ctx, Config, Test_Async_Transport);
+      Mock_Async.Initialize (Async_Ctx, Master_Ctx);
+
+      OK := Mock_Async.Read_Holding_Registers_Async
+        (Async_Ctx, Slave => 2, Start_Address => 0, Quantity => 1,
+         On_Response => Test_Read_Callback'Access, Handle => Handle);
+      Assert (OK, "ASCII async read started");
+
+      Resp_PDU (0) := 16#03#;
+      Resp_PDU (1) := 2;
+      Resp_PDU (2) := 16#AB#;
+      Resp_PDU (3) := 16#CD#;
+      Protocol.ASCII.Build_Frame (Resp_Frame, Resp_Len, Slave => 2, PDU => Resp_PDU, PDU_Length => 4);
+      for I in 0 .. Resp_Len - 1 loop
+         Async_Recv_Buffer (I) := Resp_Frame (I);
+      end loop;
+      Async_Recv_Length := Resp_Len;
+      Async_Recv_Pos := 0;
+      Async_Recv_Available := True;
+
+      Mock_Async.Process_Pending (Async_Ctx);
+      Assert (Callback_Called and then Callback_Values (0) = 16#ABCD#,
+              "ASCII async callback value should be 0xABCD");
+   end Test_ASCII_Async_Roundtrip;
+
    overriding procedure Register_Tests (T : in Out Async_Test_Case) is
    begin
       Registration.Register_Routine (T, Test_Initialize'Access, "Initialize Async Context");
@@ -591,6 +714,8 @@ package body Test_Async is
       Registration.Register_Routine (T, Test_Read_Input_Registers_Async'Access, "Read Input Registers Async");
       Registration.Register_Routine (T, Test_Read_Coils_Async'Access, "Read Coils Async");
       Registration.Register_Routine (T, Test_Exception_Response'Access, "Exception Response");
+      Registration.Register_Routine (T, Test_TCP_Fragmented_And_Tx_Match'Access, "TCP Fragmented & Tx Match");
+      Registration.Register_Routine (T, Test_ASCII_Async_Roundtrip'Access, "ASCII Async Roundtrip");
    end Register_Tests;
 
    function Suite return AUnit.Test_Suites.Access_Test_Suite is

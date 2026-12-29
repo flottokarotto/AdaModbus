@@ -93,13 +93,13 @@ is
       Length  : out Natural)
    is
    begin
-      --  Write Single Register (FC 06): 1602
+      --  Delta AC Max Basic uses FC 16 (Write Multiple Registers)
       --  0 = active (charging), 1 = suspended
-      Protocol.Encode_Write_Single_Register_Request
-        (Buffer  => Buffer,
-         Length  => Length,
-         Address => EVSE_Base + Register_Address (Suspend_Charging_Offset),
-         Value   => (if Suspend then 1 else 0));
+      Protocol.Encode_Write_Multiple_Registers_Request
+        (Buffer        => Buffer,
+         Length        => Length,
+         Start_Address => EVSE_Base + Register_Address (Suspend_Charging_Offset),
+         Values        => [(if Suspend then 1 else 0)]);
    end Encode_Set_Suspend_Request;
 
    ----------------------------------------
@@ -112,11 +112,11 @@ is
       Length          : out Natural)
    is
    begin
-      Protocol.Encode_Write_Single_Register_Request
-        (Buffer  => Buffer,
-         Length  => Length,
-         Address => Reg_Comm_Timeout,
-         Value   => Register_Value (Timeout_Seconds));
+      Protocol.Encode_Write_Multiple_Registers_Request
+        (Buffer        => Buffer,
+         Length        => Length,
+         Start_Address => Reg_Comm_Timeout,
+         Values        => [Register_Value (Timeout_Seconds)]);
    end Encode_Set_Comm_Timeout_Request;
 
    -----------------------------------------------
@@ -129,11 +129,11 @@ is
       Length  : out Natural)
    is
    begin
-      Protocol.Encode_Write_Single_Register_Request
-        (Buffer  => Buffer,
-         Length  => Length,
-         Address => Reg_Comm_Timeout_Enabled,
-         Value   => (if Enabled then 1 else 0));
+      Protocol.Encode_Write_Multiple_Registers_Request
+        (Buffer        => Buffer,
+         Length        => Length,
+         Start_Address => Reg_Comm_Timeout_Enabled,
+         Values        => [(if Enabled then 1 else 0)]);
    end Encode_Set_Comm_Timeout_Enabled_Request;
 
    --------------------------------------
@@ -171,7 +171,7 @@ is
    begin
       --  Initialize output
       Status := (State            => Unavailable,
-                 Charge           => Not_Charging,
+                 Charge           => Not_Started,
                  Voltage_Raw      => [0, 0],
                  Power_W          => 0,
                  Current_Raw      => [0, 0],
@@ -187,7 +187,12 @@ is
          Count    => Count,
          Response => Result);
 
-      if Result = Success and then Count >= 21 then
+      if Result = Success then
+         if Count < 21 then
+            Result := Invalid_Response;
+            return;
+         end if;
+
          --  Offset 0: EVSE State
          Status.State := To_EVSE_State (Values (EVSE_State_Offset));
 
@@ -256,13 +261,17 @@ is
          Count    => Count,
          Response => Result);
 
-      if Result = Success and then Count >= 3 then
-         --  Register 100: Charger State
-         Info.State := To_Charger_State (Values (0));
+      if Result = Success then
+         if Count >= 3 then
+            --  Register 100: Charger State
+            Info.State := To_Charger_State (Values (0));
 
-         --  Register 102: EVSE Count
-         if Natural (Values (2)) <= 255 then
-            Info.EVSE_Count := Natural (Values (2));
+            --  Register 102: EVSE Count
+            if Natural (Values (2)) <= 255 then
+               Info.EVSE_Count := Natural (Values (2));
+            end if;
+         else
+            Result := Invalid_Response;
          end if;
       end if;
    end Decode_Charger_Info_Response;
@@ -291,15 +300,19 @@ is
          Count    => Count,
          Response => Result);
 
-      if Result = Success and then Count >= 4 then
-         --  Register 201: Timeout Enabled
-         Settings.Timeout_Enabled := Values (0) /= 0;
+      if Result = Success then
+         if Count >= 4 then
+            --  Register 201: Timeout Enabled
+            Settings.Timeout_Enabled := Values (0) /= 0;
 
-         --  Register 202: Timeout Seconds
-         Settings.Timeout_Seconds := Natural (Values (1));
+            --  Register 202: Timeout Seconds
+            Settings.Timeout_Seconds := Natural (Values (1));
 
-         --  Register 203-204: Fallback Power (UINT32)
-         Settings.Fallback_Power := Decode_Uint32 (Values (2), Values (3));
+            --  Register 203-204: Fallback Power (UINT32)
+            Settings.Fallback_Power := Decode_Uint32 (Values (2), Values (3));
+         else
+            Result := Invalid_Response;
+         end if;
       end if;
    end Decode_Comm_Settings_Response;
 
@@ -375,15 +388,15 @@ is
    function To_Charge_State (Raw : Register_Value) return Charge_State is
    begin
       case Raw is
-         when 0 => return Not_Charging;
-         when 1 => return Charging_L1;
-         when 2 => return Charging_L2;
-         when 3 => return Charging_L3;
-         when 4 => return Charging_L12;
-         when 5 => return Charging_L23;
-         when 6 => return Charging_L13;
-         when 7 => return Charging_L123;
-         when others => return Not_Charging;  --  Unknown state
+         when 0 => return Not_Started;
+         when 1 => return Waiting_For_Release;
+         when 2 => return Starting;
+         when 3 => return Charging;
+         when 4 => return Suspended;
+         when 5 => return Completed;
+         when 6 => return Completed_By_User;
+         when 7 => return Ended_With_Error;
+         when others => return Not_Started;  --  Unknown state
       end case;
    end To_Charge_State;
 

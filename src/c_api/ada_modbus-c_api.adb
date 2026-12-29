@@ -2,7 +2,7 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
-with Ada.Calendar;
+with Ada.Real_Time;
 with Ada.Unchecked_Deallocation;
 with Ada.Unchecked_Conversion;
 with Interfaces; use Interfaces;
@@ -14,43 +14,87 @@ package body Ada_Modbus.C_API is
 
    use Ada_Modbus.Transport.TCP;
 
-   --  Version string (statically allocated)
-   Version_Str : aliased constant String := "3.0.0" & ASCII.NUL;
+   function To_Chars_Ptr is new Ada.Unchecked_Conversion
+     (System.Address, Interfaces.C.Strings.chars_ptr);
 
-   --  Status strings
-   type Status_String is new String (1 .. 32);
-   Status_Strings : constant array (0 .. 16) of Status_String :=
-     [0  => "Success" & [8 .. 32 => ASCII.NUL],
-      1  => "Timeout" & [8 .. 32 => ASCII.NUL],
-      2  => "CRC Error" & [10 .. 32 => ASCII.NUL],
-      3  => "LRC Error" & [10 .. 32 => ASCII.NUL],
-      4  => "Frame Error" & [12 .. 32 => ASCII.NUL],
-      5  => "Invalid Response" & [17 .. 32 => ASCII.NUL],
-      6  => "Invalid Request" & [16 .. 32 => ASCII.NUL],
-      7  => "Buffer Too Small" & [17 .. 32 => ASCII.NUL],
-      8  => "Not Implemented" & [16 .. 32 => ASCII.NUL],
-      9  => "Illegal Function (01)" & [22 .. 32 => ASCII.NUL],
-      10 => "Illegal Address (02)" & [21 .. 32 => ASCII.NUL],
-      11 => "Illegal Value (03)" & [19 .. 32 => ASCII.NUL],
-      12 => "Slave Failure (04)" & [19 .. 32 => ASCII.NUL],
-      13 => "Acknowledge (05)" & [17 .. 32 => ASCII.NUL],
-      14 => "Slave Busy (06)" & [16 .. 32 => ASCII.NUL],
-      15 => "Gateway Path (10)" & [18 .. 32 => ASCII.NUL],
-      16 => "Gateway Target (11)" & [20 .. 32 => ASCII.NUL]];
+   --  Static NUL-terminated C strings (never allocate, never free)
+   Version_C_Str        : aliased constant char_array :=
+     To_C ("3.0.0", Append_Nul => True);
+   Unknown_Status_C_Str : aliased constant char_array :=
+     To_C ("Unknown Status", Append_Nul => True);
+   Invalid_Handle_C_Str : aliased constant char_array :=
+     To_C ("Invalid handle", Append_Nul => True);
+
+   type Status_C_Str_Access is access constant char_array;
+
+   S_0  : aliased constant char_array := To_C ("Success", Append_Nul => True);
+   S_1  : aliased constant char_array := To_C ("Timeout", Append_Nul => True);
+   S_2  : aliased constant char_array := To_C ("CRC Error", Append_Nul => True);
+   S_3  : aliased constant char_array := To_C ("LRC Error", Append_Nul => True);
+   S_4  : aliased constant char_array := To_C ("Frame Error", Append_Nul => True);
+   S_5  : aliased constant char_array := To_C ("Invalid Response", Append_Nul => True);
+   S_6  : aliased constant char_array := To_C ("Invalid Request", Append_Nul => True);
+   S_7  : aliased constant char_array := To_C ("Buffer Too Small", Append_Nul => True);
+   S_8  : aliased constant char_array := To_C ("Not Implemented", Append_Nul => True);
+   S_9  : aliased constant char_array := To_C ("Illegal Function (01)", Append_Nul => True);
+   S_10 : aliased constant char_array := To_C ("Illegal Address (02)", Append_Nul => True);
+   S_11 : aliased constant char_array := To_C ("Illegal Value (03)", Append_Nul => True);
+   S_12 : aliased constant char_array := To_C ("Slave Failure (04)", Append_Nul => True);
+   S_13 : aliased constant char_array := To_C ("Acknowledge (05)", Append_Nul => True);
+   S_14 : aliased constant char_array := To_C ("Slave Busy (06)", Append_Nul => True);
+   S_15 : aliased constant char_array := To_C ("Gateway Path (10)", Append_Nul => True);
+   S_16 : aliased constant char_array := To_C ("Gateway Target (11)", Append_Nul => True);
+
+   Status_Strings : constant array (0 .. 16) of Status_C_Str_Access :=
+     [0  => S_0'Access,
+      1  => S_1'Access,
+      2  => S_2'Access,
+      3  => S_3'Access,
+      4  => S_4'Access,
+      5  => S_5'Access,
+      6  => S_6'Access,
+      7  => S_7'Access,
+      8  => S_8'Access,
+      9  => S_9'Access,
+      10 => S_10'Access,
+      11 => S_11'Access,
+      12 => S_12'Access,
+      13 => S_13'Access,
+      14 => S_14'Access,
+      15 => S_15'Access,
+      16 => S_16'Access];
+
+   --  Monotonic epoch for Get_Tick
+   Tick_Epoch : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;
 
    ---------------------
    --  Internal Types
    ---------------------
 
-   type TCP_Connection_Ptr is access all TCP_Connection;
+   type TCP_Connection_Wrapper is record
+      Conn        : TCP_Connection;
+      Error_C_Buf : aliased char_array (0 .. 255) := [others => nul];
+   end record;
+
+   type TCP_Connection_Ptr is access all TCP_Connection_Wrapper;
 
    procedure Free_Connection is new Ada.Unchecked_Deallocation
-     (TCP_Connection, TCP_Connection_Ptr);
+     (TCP_Connection_Wrapper, TCP_Connection_Ptr);
 
    function To_Ptr is new Ada.Unchecked_Conversion
      (C_TCP_Handle, TCP_Connection_Ptr);
    function To_Handle is new Ada.Unchecked_Conversion
      (TCP_Connection_Ptr, C_TCP_Handle);
+
+   procedure Copy_Error_To_Buf (Msg : String; Buf : out char_array) is
+      Max_Len : constant Natural := Buf'Length - 1;
+      Len     : constant Natural := Natural'Min (Msg'Length, Max_Len);
+   begin
+      Buf := [others => nul];
+      for I in 0 .. Len - 1 loop
+         Buf (Buf'First + size_t (I)) := char (Msg (Msg'First + I));
+      end loop;
+   end Copy_Error_To_Buf;
 
    ---------------------
    --  Master with TCP transport
@@ -63,7 +107,7 @@ package body Ada_Modbus.C_API is
       if Ctx = null then
          return 0;
       end if;
-      return Send (Ctx.all, Data);
+      return Send (Ctx.Conn, Data);
    end Master_Send;
 
    function Master_Receive
@@ -76,15 +120,18 @@ package body Ada_Modbus.C_API is
          Buffer := [others => 0];
          return 0;
       end if;
-      return Receive (Ctx.all, Buffer, Max_Length, Timeout_Ms);
+      return Receive (Ctx.Conn, Buffer, Max_Length, Timeout_Ms);
    end Master_Receive;
 
    function Get_Tick return Unsigned_32 is
-      use Ada.Calendar;
-      Now : constant Time := Clock;
-      Seconds : constant Duration := Now - Time_Of (1970, 1, 1, 0.0);
+      use Ada.Real_Time;
+      Elapsed : constant Duration := To_Duration (Clock - Tick_Epoch);
+      Ms      : Unsigned_64 := 0;
    begin
-      return Unsigned_32 (Seconds * 1000.0) mod Unsigned_32'Last;
+      if Elapsed > 0.0 then
+         Ms := Unsigned_64 (Elapsed * 1000.0);
+      end if;
+      return Unsigned_32 (Ms and 16#FFFF_FFFF#);
    end Get_Tick;
 
    package TCP_Master is new Ada_Modbus.Master
@@ -127,18 +174,10 @@ package body Ada_Modbus.C_API is
    --  Helper Functions
    ---------------------
 
-   function To_Ada_Status (S : C_Status) return Status is
+   function To_Slave_Ada_Status (S : C_Status) return Status is
    begin
       case S is
          when 0  => return Success;
-         when 1  => return Timeout;
-         when 2  => return CRC_Error;
-         when 3  => return LRC_Error;
-         when 4  => return Frame_Error;
-         when 5  => return Invalid_Response;
-         when 6  => return Invalid_Request;
-         when 7  => return Buffer_Too_Small;
-         when 8  => return Not_Implemented;
          when 9  => return Exception_Illegal_Function;
          when 10 => return Exception_Illegal_Address;
          when 11 => return Exception_Illegal_Value;
@@ -147,9 +186,9 @@ package body Ada_Modbus.C_API is
          when 14 => return Exception_Slave_Busy;
          when 15 => return Exception_Gateway_Path;
          when 16 => return Exception_Gateway_Target;
-         when others => return Invalid_Request;
+         when others => return Exception_Slave_Failure;
       end case;
-   end To_Ada_Status;
+   end To_Slave_Ada_Status;
 
    function To_C_Status (S : Status) return C_Status is
    begin
@@ -173,6 +212,17 @@ package body Ada_Modbus.C_API is
          when Exception_Gateway_Target    => return 16;
       end case;
    end To_C_Status;
+
+   function Valid_Unit_For_Mode
+     (Mode : C_Protocol_Mode;
+      Unit : unsigned_char) return Boolean is
+   begin
+      if Mode = C_Mode_TCP then
+         return Unit <= 247 or else Unit = 255;
+      else
+         return Unit <= 247;
+      end if;
+   end Valid_Unit_For_Mode;
 
    --  Pack coils into byte array
    procedure Pack_Coils
@@ -224,22 +274,29 @@ package body Ada_Modbus.C_API is
    ---------------------
 
    function Modbus_TCP_Create return C_TCP_Handle is
-      Ptr : constant TCP_Connection_Ptr := new TCP_Connection;
+      Ptr : TCP_Connection_Ptr := null;
    begin
+      Ptr := new TCP_Connection_Wrapper;
       return To_Handle (Ptr);
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         if Ptr /= null then
+            Free_Connection (Ptr);
+         end if;
+         return System.Null_Address;
    end Modbus_TCP_Create;
 
    procedure Modbus_TCP_Destroy (Handle : C_TCP_Handle) is
       Ptr : TCP_Connection_Ptr := To_Ptr (Handle);
    begin
       if Ptr /= null then
-         if State (Ptr.all) = Connected then
-            Disconnect (Ptr.all);
-         elsif State (Ptr.all) = Listening then
-            Close_Server (Ptr.all);
-         end if;
+         Disconnect (Ptr.Conn);
+         Close_Server (Ptr.Conn);
          Free_Connection (Ptr);
       end if;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         null;
    end Modbus_TCP_Destroy;
 
    function Modbus_TCP_Connect
@@ -248,40 +305,58 @@ package body Ada_Modbus.C_API is
       Port       : int;
       Timeout_Ms : int) return C_Status
    is
+      use type Interfaces.C.Strings.chars_ptr;
       Ptr : constant TCP_Connection_Ptr := To_Ptr (Handle);
-      Result : Status;
-      Host_Str : constant String := Interfaces.C.Strings.Value (Host);
-      Timeout_Dur : constant Duration := Duration (Timeout_Ms) / 1000.0;
    begin
-      if Ptr = null then
+      if Ptr = null
+        or else Host = Interfaces.C.Strings.Null_Ptr
+        or else Port < 1
+        or else Port > 65535
+        or else Timeout_Ms < 0
+      then
          return C_Invalid_Request;
       end if;
 
-      Connect (Ptr.all, Host_Str, Natural (Port), Timeout_Dur, Result);
-      return To_C_Status (Result);
+      declare
+         Host_Str    : constant String := Interfaces.C.Strings.Value (Host);
+         Timeout_Dur : constant Duration := Duration (Timeout_Ms) / 1000.0;
+         Result      : Status;
+      begin
+         Connect (Ptr.Conn, Host_Str, Natural (Port), Timeout_Dur, Result);
+         return To_C_Status (Result);
+      end;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return C_Frame_Error;
    end Modbus_TCP_Connect;
 
    procedure Modbus_TCP_Disconnect (Handle : C_TCP_Handle) is
       Ptr : constant TCP_Connection_Ptr := To_Ptr (Handle);
    begin
       if Ptr /= null then
-         Disconnect (Ptr.all);
+         Disconnect (Ptr.Conn);
       end if;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         null;
    end Modbus_TCP_Disconnect;
 
    function Modbus_TCP_Listen
      (Handle : C_TCP_Handle;
       Port   : int) return C_Status
    is
-      Ptr : constant TCP_Connection_Ptr := To_Ptr (Handle);
+      Ptr    : constant TCP_Connection_Ptr := To_Ptr (Handle);
       Result : Status;
    begin
-      if Ptr = null then
+      if Ptr = null or else Port < 1 or else Port > 65535 then
          return C_Invalid_Request;
       end if;
 
-      Listen (Ptr.all, Natural (Port), Result);
+      Listen (Ptr.Conn, Natural (Port), Result);
       return To_C_Status (Result);
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return C_Frame_Error;
    end Modbus_TCP_Listen;
 
    function Modbus_TCP_Accept
@@ -289,32 +364,44 @@ package body Ada_Modbus.C_API is
       Client_Handle : access C_TCP_Handle) return C_Status
    is
       Server_Ptr : constant TCP_Connection_Ptr := To_Ptr (Server_Handle);
-      Client_Ptr : TCP_Connection_Ptr;
-      Result : Status;
+      Client_Ptr : TCP_Connection_Ptr := null;
+      Result     : Status;
    begin
       if Server_Ptr = null or else Client_Handle = null then
          return C_Invalid_Request;
       end if;
 
-      Client_Ptr := new TCP_Connection;
-      Accept_Connection (Server_Ptr.all, Client_Ptr.all, Result);
+      Client_Handle.all := System.Null_Address;
+      Client_Ptr := new TCP_Connection_Wrapper;
+      Accept_Connection (Server_Ptr.Conn, Client_Ptr.Conn, Result);
 
       if Result = Success then
          Client_Handle.all := To_Handle (Client_Ptr);
       else
          Free_Connection (Client_Ptr);
-         Client_Handle.all := System.Null_Address;
       end if;
 
       return To_C_Status (Result);
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         if Client_Ptr /= null then
+            Free_Connection (Client_Ptr);
+         end if;
+         if Client_Handle /= null then
+            Client_Handle.all := System.Null_Address;
+         end if;
+         return C_Frame_Error;
    end Modbus_TCP_Accept;
 
    procedure Modbus_TCP_Close_Server (Handle : C_TCP_Handle) is
       Ptr : constant TCP_Connection_Ptr := To_Ptr (Handle);
    begin
       if Ptr /= null then
-         Close_Server (Ptr.all);
+         Close_Server (Ptr.Conn);
       end if;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         null;
    end Modbus_TCP_Close_Server;
 
    function Modbus_TCP_State (Handle : C_TCP_Handle) return int is
@@ -324,25 +411,31 @@ package body Ada_Modbus.C_API is
          return 3;  --  Error
       end if;
 
-      case State (Ptr.all) is
+      case State (Ptr.Conn) is
          when Disconnected => return 0;
          when Connected    => return 1;
          when Listening    => return 2;
          when Error        => return 3;
       end case;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return 3;
    end Modbus_TCP_State;
 
    function Modbus_TCP_Last_Error
      (Handle : C_TCP_Handle) return Interfaces.C.Strings.chars_ptr
    is
-      Max_Error_Len : constant := 255;
       Ptr : constant TCP_Connection_Ptr := To_Ptr (Handle);
-      Msg : constant String :=
-        (if Ptr /= null then Last_Error (Ptr.all) else "Invalid handle");
-      Len : constant Natural := Natural'Min (Msg'Length, Max_Error_Len);
    begin
-      return Interfaces.C.Strings.New_String
-        (Msg (Msg'First .. Msg'First + Len - 1));
+      if Ptr = null then
+         return To_Chars_Ptr (Invalid_Handle_C_Str'Address);
+      end if;
+
+      Copy_Error_To_Buf (Last_Error (Ptr.Conn), Ptr.Error_C_Buf);
+      return To_Chars_Ptr (Ptr.Error_C_Buf'Address);
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return To_Chars_Ptr (Invalid_Handle_C_Str'Address);
    end Modbus_TCP_Last_Error;
 
    ---------------------
@@ -355,19 +448,24 @@ package body Ada_Modbus.C_API is
       Unit_Id    : unsigned_char;
       Timeout_Ms : int) return C_Master_Handle
    is
-      Ptr : constant TCP_Connection_Ptr := To_Ptr (TCP_Handle);
-      Master_Ptr : Master_Context_Ptr;
-      Ada_Mode : TCP_Master.Protocol_Mode;
+      Ptr        : constant TCP_Connection_Ptr := To_Ptr (TCP_Handle);
+      Master_Ptr : Master_Context_Ptr := null;
+      Ada_Mode   : TCP_Master.Protocol_Mode;
    begin
-      if Ptr = null then
+      if Ptr = null or else Timeout_Ms < 0 then
          return System.Null_Address;
       end if;
 
       case Mode is
          when C_Mode_RTU   => Ada_Mode := TCP_Master.RTU;
          when C_Mode_ASCII => Ada_Mode := TCP_Master.ASCII;
-         when others       => Ada_Mode := TCP_Master.TCP;
+         when C_Mode_TCP   => Ada_Mode := TCP_Master.TCP;
+         when others       => return System.Null_Address;
       end case;
+
+      if not Valid_Unit_For_Mode (Mode, Unit_Id) then
+         return System.Null_Address;
+      end if;
 
       Master_Ptr := new Master_Context_Wrapper;
 
@@ -379,6 +477,12 @@ package body Ada_Modbus.C_API is
          Ptr);
 
       return To_Master_Handle (Master_Ptr);
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         if Master_Ptr /= null then
+            Free_Master (Master_Ptr);
+         end if;
+         return System.Null_Address;
    end Modbus_Master_Create;
 
    procedure Modbus_Master_Destroy (Handle : C_Master_Handle) is
@@ -387,6 +491,9 @@ package body Ada_Modbus.C_API is
       if Ptr /= null then
          Free_Master (Ptr);
       end if;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         null;
    end Modbus_Master_Destroy;
 
    function Modbus_Read_Coils
@@ -398,39 +505,47 @@ package body Ada_Modbus.C_API is
       Timeout_Ms    : int) return C_Status
    is
       Ptr : constant Master_Context_Ptr := To_Master_Ptr (Handle);
-      Coils : Coil_Array (0 .. Natural (Quantity) - 1);
-      Bytes : Byte_Array (0 .. (Natural (Quantity) + 7) / 8 - 1);
-      Result : Status;
-
-      --  C array access
-      type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
-        with Convention => C;
-      type C_Byte_Ptr is access all C_Byte_Array (0 .. 255);
-      function To_C_Ptr is new Ada.Unchecked_Conversion
-        (System.Address, C_Byte_Ptr);
-      C_Values : constant C_Byte_Ptr := To_C_Ptr (Values.all'Address);
    begin
-      if Ptr = null or else Values = null then
+      if Ptr = null
+        or else Values = null
+        or else Quantity < 1
+        or else Quantity > 2000
+        or else Timeout_Ms < 0
+      then
          return C_Invalid_Request;
       end if;
 
+      declare
+         Num_Bytes : constant Natural := (Natural (Quantity) + 7) / 8;
+         Coils     : Coil_Array (0 .. Natural (Quantity) - 1);
+         Bytes     : Byte_Array (0 .. Num_Bytes - 1);
+         Result    : Status;
 
-      Result := TCP_Master.Read_Coils
-        (Ptr.Ctx,
-         Ada_Modbus.Unit_Id (Slave),
-         Coil_Address (Start_Address),
-         Coil_Count (Quantity),
-         Coils,
-         Natural (Timeout_Ms));
+         type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
+           with Convention => C;
+         C_Values : C_Byte_Array (0 .. Num_Bytes - 1)
+           with Import, Address => Values.all'Address;
+      begin
+         Result := TCP_Master.Read_Coils
+           (Ptr.Ctx,
+            Ada_Modbus.Unit_Id (Slave),
+            Coil_Address (Start_Address),
+            Coil_Count (Quantity),
+            Coils,
+            Natural (Timeout_Ms));
 
-      if Result = Success then
-         Pack_Coils (Coils, Bytes);
-         for I in Bytes'Range loop
-            C_Values (I) := unsigned_char (Bytes (I));
-         end loop;
-      end if;
+         if Result = Success then
+            Pack_Coils (Coils, Bytes);
+            for I in Bytes'Range loop
+               C_Values (I) := unsigned_char (Bytes (I));
+            end loop;
+         end if;
 
-      return To_C_Status (Result);
+         return To_C_Status (Result);
+      end;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return C_Frame_Error;
    end Modbus_Read_Coils;
 
    function Modbus_Read_Discrete_Inputs
@@ -442,38 +557,47 @@ package body Ada_Modbus.C_API is
       Timeout_Ms    : int) return C_Status
    is
       Ptr : constant Master_Context_Ptr := To_Master_Ptr (Handle);
-      Inputs : Coil_Array (0 .. Natural (Quantity) - 1);
-      Bytes : Byte_Array (0 .. (Natural (Quantity) + 7) / 8 - 1);
-      Result : Status;
-
-      type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
-        with Convention => C;
-      type C_Byte_Ptr is access all C_Byte_Array (0 .. 255);
-      function To_C_Ptr is new Ada.Unchecked_Conversion
-        (System.Address, C_Byte_Ptr);
-      C_Values : constant C_Byte_Ptr := To_C_Ptr (Values.all'Address);
    begin
-      if Ptr = null or else Values = null then
+      if Ptr = null
+        or else Values = null
+        or else Quantity < 1
+        or else Quantity > 2000
+        or else Timeout_Ms < 0
+      then
          return C_Invalid_Request;
       end if;
 
+      declare
+         Num_Bytes : constant Natural := (Natural (Quantity) + 7) / 8;
+         Inputs    : Coil_Array (0 .. Natural (Quantity) - 1);
+         Bytes     : Byte_Array (0 .. Num_Bytes - 1);
+         Result    : Status;
 
-      Result := TCP_Master.Read_Discrete_Inputs
-        (Ptr.Ctx,
-         Ada_Modbus.Unit_Id (Slave),
-         Coil_Address (Start_Address),
-         Coil_Count (Quantity),
-         Inputs,
-         Natural (Timeout_Ms));
+         type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
+           with Convention => C;
+         C_Values : C_Byte_Array (0 .. Num_Bytes - 1)
+           with Import, Address => Values.all'Address;
+      begin
+         Result := TCP_Master.Read_Discrete_Inputs
+           (Ptr.Ctx,
+            Ada_Modbus.Unit_Id (Slave),
+            Coil_Address (Start_Address),
+            Coil_Count (Quantity),
+            Inputs,
+            Natural (Timeout_Ms));
 
-      if Result = Success then
-         Pack_Coils (Inputs, Bytes);
-         for I in Bytes'Range loop
-            C_Values (I) := unsigned_char (Bytes (I));
-         end loop;
-      end if;
+         if Result = Success then
+            Pack_Coils (Inputs, Bytes);
+            for I in Bytes'Range loop
+               C_Values (I) := unsigned_char (Bytes (I));
+            end loop;
+         end if;
 
-      return To_C_Status (Result);
+         return To_C_Status (Result);
+      end;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return C_Frame_Error;
    end Modbus_Read_Discrete_Inputs;
 
    function Modbus_Read_Holding_Registers
@@ -485,36 +609,44 @@ package body Ada_Modbus.C_API is
       Timeout_Ms    : int) return C_Status
    is
       Ptr : constant Master_Context_Ptr := To_Master_Ptr (Handle);
-      Regs : Register_Array (0 .. Natural (Quantity) - 1);
-      Result : Status;
-
-      type C_Reg_Array is array (Natural range <>) of aliased unsigned_short
-        with Convention => C;
-      type C_Reg_Ptr is access all C_Reg_Array (0 .. 127);
-      function To_C_Ptr is new Ada.Unchecked_Conversion
-        (System.Address, C_Reg_Ptr);
-      C_Values : constant C_Reg_Ptr := To_C_Ptr (Values.all'Address);
    begin
-      if Ptr = null or else Values = null then
+      if Ptr = null
+        or else Values = null
+        or else Quantity < 1
+        or else Quantity > 125
+        or else Timeout_Ms < 0
+      then
          return C_Invalid_Request;
       end if;
 
+      declare
+         Regs   : Register_Array (0 .. Natural (Quantity) - 1);
+         Result : Status;
 
-      Result := TCP_Master.Read_Holding_Registers
-        (Ptr.Ctx,
-         Ada_Modbus.Unit_Id (Slave),
-         Register_Address (Start_Address),
-         Register_Count (Quantity),
-         Regs,
-         Natural (Timeout_Ms));
+         type C_Reg_Array is array (Natural range <>) of aliased unsigned_short
+           with Convention => C;
+         C_Values : C_Reg_Array (0 .. Natural (Quantity) - 1)
+           with Import, Address => Values.all'Address;
+      begin
+         Result := TCP_Master.Read_Holding_Registers
+           (Ptr.Ctx,
+            Ada_Modbus.Unit_Id (Slave),
+            Register_Address (Start_Address),
+            Register_Count (Quantity),
+            Regs,
+            Natural (Timeout_Ms));
 
-      if Result = Success then
-         for I in Regs'Range loop
-            C_Values (I) := unsigned_short (Regs (I));
-         end loop;
-      end if;
+         if Result = Success then
+            for I in Regs'Range loop
+               C_Values (I) := unsigned_short (Regs (I));
+            end loop;
+         end if;
 
-      return To_C_Status (Result);
+         return To_C_Status (Result);
+      end;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return C_Frame_Error;
    end Modbus_Read_Holding_Registers;
 
    function Modbus_Read_Input_Registers
@@ -526,36 +658,44 @@ package body Ada_Modbus.C_API is
       Timeout_Ms    : int) return C_Status
    is
       Ptr : constant Master_Context_Ptr := To_Master_Ptr (Handle);
-      Regs : Register_Array (0 .. Natural (Quantity) - 1);
-      Result : Status;
-
-      type C_Reg_Array is array (Natural range <>) of aliased unsigned_short
-        with Convention => C;
-      type C_Reg_Ptr is access all C_Reg_Array (0 .. 127);
-      function To_C_Ptr is new Ada.Unchecked_Conversion
-        (System.Address, C_Reg_Ptr);
-      C_Values : constant C_Reg_Ptr := To_C_Ptr (Values.all'Address);
    begin
-      if Ptr = null or else Values = null then
+      if Ptr = null
+        or else Values = null
+        or else Quantity < 1
+        or else Quantity > 125
+        or else Timeout_Ms < 0
+      then
          return C_Invalid_Request;
       end if;
 
+      declare
+         Regs   : Register_Array (0 .. Natural (Quantity) - 1);
+         Result : Status;
 
-      Result := TCP_Master.Read_Input_Registers
-        (Ptr.Ctx,
-         Ada_Modbus.Unit_Id (Slave),
-         Register_Address (Start_Address),
-         Register_Count (Quantity),
-         Regs,
-         Natural (Timeout_Ms));
+         type C_Reg_Array is array (Natural range <>) of aliased unsigned_short
+           with Convention => C;
+         C_Values : C_Reg_Array (0 .. Natural (Quantity) - 1)
+           with Import, Address => Values.all'Address;
+      begin
+         Result := TCP_Master.Read_Input_Registers
+           (Ptr.Ctx,
+            Ada_Modbus.Unit_Id (Slave),
+            Register_Address (Start_Address),
+            Register_Count (Quantity),
+            Regs,
+            Natural (Timeout_Ms));
 
-      if Result = Success then
-         for I in Regs'Range loop
-            C_Values (I) := unsigned_short (Regs (I));
-         end loop;
-      end if;
+         if Result = Success then
+            for I in Regs'Range loop
+               C_Values (I) := unsigned_short (Regs (I));
+            end loop;
+         end if;
 
-      return To_C_Status (Result);
+         return To_C_Status (Result);
+      end;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return C_Frame_Error;
    end Modbus_Read_Input_Registers;
 
    function Modbus_Write_Single_Coil
@@ -565,13 +705,12 @@ package body Ada_Modbus.C_API is
       Value      : int;
       Timeout_Ms : int) return C_Status
    is
-      Ptr : constant Master_Context_Ptr := To_Master_Ptr (Handle);
+      Ptr    : constant Master_Context_Ptr := To_Master_Ptr (Handle);
       Result : Status;
    begin
-      if Ptr = null then
+      if Ptr = null or else Timeout_Ms < 0 then
          return C_Invalid_Request;
       end if;
-
 
       Result := TCP_Master.Write_Single_Coil
         (Ptr.Ctx,
@@ -581,6 +720,9 @@ package body Ada_Modbus.C_API is
          Natural (Timeout_Ms));
 
       return To_C_Status (Result);
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return C_Frame_Error;
    end Modbus_Write_Single_Coil;
 
    function Modbus_Write_Single_Register
@@ -590,13 +732,12 @@ package body Ada_Modbus.C_API is
       Value      : unsigned_short;
       Timeout_Ms : int) return C_Status
    is
-      Ptr : constant Master_Context_Ptr := To_Master_Ptr (Handle);
+      Ptr    : constant Master_Context_Ptr := To_Master_Ptr (Handle);
       Result : Status;
    begin
-      if Ptr = null then
+      if Ptr = null or else Timeout_Ms < 0 then
          return C_Invalid_Request;
       end if;
-
 
       Result := TCP_Master.Write_Single_Register
         (Ptr.Ctx,
@@ -606,6 +747,9 @@ package body Ada_Modbus.C_API is
          Natural (Timeout_Ms));
 
       return To_C_Status (Result);
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return C_Frame_Error;
    end Modbus_Write_Single_Register;
 
    function Modbus_Write_Multiple_Coils
@@ -617,38 +761,45 @@ package body Ada_Modbus.C_API is
       Timeout_Ms    : int) return C_Status
    is
       Ptr : constant Master_Context_Ptr := To_Master_Ptr (Handle);
-      Coils : Coil_Array (0 .. Natural (Quantity) - 1);
-      Bytes : Byte_Array (0 .. (Natural (Quantity) + 7) / 8 - 1);
-      Result : Status;
-
-      type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
-        with Convention => C;
-      type C_Byte_Ptr is access all C_Byte_Array (0 .. 255);
-      function To_C_Ptr is new Ada.Unchecked_Conversion
-        (System.Address, C_Byte_Ptr);
-      C_Values : constant C_Byte_Ptr := To_C_Ptr (Values.all'Address);
    begin
-      if Ptr = null or else Values = null then
+      if Ptr = null
+        or else Values = null
+        or else Quantity < 1
+        or else Quantity > 1968
+        or else Timeout_Ms < 0
+      then
          return C_Invalid_Request;
       end if;
 
-      --  Copy C bytes to Ada bytes
-      for I in Bytes'Range loop
-         Bytes (I) := Byte (C_Values (I));
-      end loop;
+      declare
+         Num_Bytes : constant Natural := (Natural (Quantity) + 7) / 8;
+         Coils     : Coil_Array (0 .. Natural (Quantity) - 1);
+         Bytes     : Byte_Array (0 .. Num_Bytes - 1);
+         Result    : Status;
 
-      --  Unpack to coils
-      Unpack_Coils (Bytes, Coils);
+         type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
+           with Convention => C;
+         C_Values : C_Byte_Array (0 .. Num_Bytes - 1)
+           with Import, Address => Values.all'Address;
+      begin
+         for I in Bytes'Range loop
+            Bytes (I) := Byte (C_Values (I));
+         end loop;
 
+         Unpack_Coils (Bytes, Coils);
 
-      Result := TCP_Master.Write_Multiple_Coils
-        (Ptr.Ctx,
-         Ada_Modbus.Unit_Id (Slave),
-         Coil_Address (Start_Address),
-         Coils,
-         Natural (Timeout_Ms));
+         Result := TCP_Master.Write_Multiple_Coils
+           (Ptr.Ctx,
+            Ada_Modbus.Unit_Id (Slave),
+            Coil_Address (Start_Address),
+            Coils,
+            Natural (Timeout_Ms));
 
-      return To_C_Status (Result);
+         return To_C_Status (Result);
+      end;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return C_Frame_Error;
    end Modbus_Write_Multiple_Coils;
 
    function Modbus_Write_Multiple_Registers
@@ -660,42 +811,52 @@ package body Ada_Modbus.C_API is
       Timeout_Ms    : int) return C_Status
    is
       Ptr : constant Master_Context_Ptr := To_Master_Ptr (Handle);
-      Regs : Register_Array (0 .. Natural (Quantity) - 1);
-      Result : Status;
-
-      type C_Reg_Array is array (Natural range <>) of aliased unsigned_short
-        with Convention => C;
-      type C_Reg_Ptr is access all C_Reg_Array (0 .. 127);
-      function To_C_Ptr is new Ada.Unchecked_Conversion
-        (System.Address, C_Reg_Ptr);
-      C_Values : constant C_Reg_Ptr := To_C_Ptr (Values.all'Address);
    begin
-      if Ptr = null or else Values = null then
+      if Ptr = null
+        or else Values = null
+        or else Quantity < 1
+        or else Quantity > 123
+        or else Timeout_Ms < 0
+      then
          return C_Invalid_Request;
       end if;
 
-      --  Copy values
-      for I in Regs'Range loop
-         Regs (I) := Register_Value (C_Values (I));
-      end loop;
+      declare
+         Regs   : Register_Array (0 .. Natural (Quantity) - 1);
+         Result : Status;
 
+         type C_Reg_Array is array (Natural range <>) of aliased unsigned_short
+           with Convention => C;
+         C_Values : C_Reg_Array (0 .. Natural (Quantity) - 1)
+           with Import, Address => Values.all'Address;
+      begin
+         for I in Regs'Range loop
+            Regs (I) := Register_Value (C_Values (I));
+         end loop;
 
-      Result := TCP_Master.Write_Multiple_Registers
-        (Ptr.Ctx,
-         Ada_Modbus.Unit_Id (Slave),
-         Register_Address (Start_Address),
-         Regs,
-         Natural (Timeout_Ms));
+         Result := TCP_Master.Write_Multiple_Registers
+           (Ptr.Ctx,
+            Ada_Modbus.Unit_Id (Slave),
+            Register_Address (Start_Address),
+            Regs,
+            Natural (Timeout_Ms));
 
-      return To_C_Status (Result);
+         return To_C_Status (Result);
+      end;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return C_Frame_Error;
    end Modbus_Write_Multiple_Registers;
 
    ---------------------
    --  Slave Implementation
    ---------------------
 
-   --  Global callbacks storage for slave wrapper functions
-   Global_Slave_Callbacks : access Slave_Callbacks := null;
+   type Slave_Callbacks_Access is access all Slave_Callbacks;
+
+   --  Thread-local callback pointer set only during Modbus_Slave_Process
+   Active_Slave_Callbacks : Slave_Callbacks_Access := null
+     with Thread_Local_Storage;
 
    function Wrap_Read_Coils
      (Start_Address : Coil_Address;
@@ -707,18 +868,18 @@ package body Ada_Modbus.C_API is
       type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
         with Convention => C;
       C_Bytes : aliased C_Byte_Array (0 .. Bytes'Last) := [others => 0];
-      Res : C_Status;
+      Res     : C_Status;
    begin
       Values := [others => False];
 
-      if Global_Slave_Callbacks = null or else
-         Global_Slave_Callbacks.Read_Coils = null
+      if Active_Slave_Callbacks = null or else
+         Active_Slave_Callbacks.Read_Coils = null
       then
          return Exception_Illegal_Function;
       end if;
 
-      Res := Global_Slave_Callbacks.Read_Coils
-        (Global_Slave_Callbacks.User_Data,
+      Res := Active_Slave_Callbacks.Read_Coils
+        (Active_Slave_Callbacks.User_Data,
          unsigned_short (Start_Address),
          unsigned_short (Quantity),
          C_Bytes (0)'Access);
@@ -730,7 +891,7 @@ package body Ada_Modbus.C_API is
          Unpack_Coils (Bytes, Values);
       end if;
 
-      return To_Ada_Status (Res);
+      return To_Slave_Ada_Status (Res);
    end Wrap_Read_Coils;
 
    function Wrap_Read_Discrete_Inputs
@@ -743,18 +904,18 @@ package body Ada_Modbus.C_API is
       type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
         with Convention => C;
       C_Bytes : aliased C_Byte_Array (0 .. Bytes'Last) := [others => 0];
-      Res : C_Status;
+      Res     : C_Status;
    begin
       Values := [others => False];
 
-      if Global_Slave_Callbacks = null or else
-         Global_Slave_Callbacks.Read_Discrete_Inputs = null
+      if Active_Slave_Callbacks = null or else
+         Active_Slave_Callbacks.Read_Discrete_Inputs = null
       then
          return Exception_Illegal_Function;
       end if;
 
-      Res := Global_Slave_Callbacks.Read_Discrete_Inputs
-        (Global_Slave_Callbacks.User_Data,
+      Res := Active_Slave_Callbacks.Read_Discrete_Inputs
+        (Active_Slave_Callbacks.User_Data,
          unsigned_short (Start_Address),
          unsigned_short (Quantity),
          C_Bytes (0)'Access);
@@ -766,7 +927,7 @@ package body Ada_Modbus.C_API is
          Unpack_Coils (Bytes, Values);
       end if;
 
-      return To_Ada_Status (Res);
+      return To_Slave_Ada_Status (Res);
    end Wrap_Read_Discrete_Inputs;
 
    function Wrap_Read_Holding_Registers
@@ -778,18 +939,18 @@ package body Ada_Modbus.C_API is
         with Convention => C;
       C_Regs : aliased C_Reg_Array (0 .. Natural (Quantity) - 1) :=
         [others => 0];
-      Res : C_Status;
+      Res    : C_Status;
    begin
       Values := [others => 0];
 
-      if Global_Slave_Callbacks = null or else
-         Global_Slave_Callbacks.Read_Holding_Registers = null
+      if Active_Slave_Callbacks = null or else
+         Active_Slave_Callbacks.Read_Holding_Registers = null
       then
          return Exception_Illegal_Function;
       end if;
 
-      Res := Global_Slave_Callbacks.Read_Holding_Registers
-        (Global_Slave_Callbacks.User_Data,
+      Res := Active_Slave_Callbacks.Read_Holding_Registers
+        (Active_Slave_Callbacks.User_Data,
          unsigned_short (Start_Address),
          unsigned_short (Quantity),
          C_Regs (0)'Access);
@@ -800,7 +961,7 @@ package body Ada_Modbus.C_API is
          end loop;
       end if;
 
-      return To_Ada_Status (Res);
+      return To_Slave_Ada_Status (Res);
    end Wrap_Read_Holding_Registers;
 
    function Wrap_Read_Input_Registers
@@ -812,18 +973,18 @@ package body Ada_Modbus.C_API is
         with Convention => C;
       C_Regs : aliased C_Reg_Array (0 .. Natural (Quantity) - 1) :=
         [others => 0];
-      Res : C_Status;
+      Res    : C_Status;
    begin
       Values := [others => 0];
 
-      if Global_Slave_Callbacks = null or else
-         Global_Slave_Callbacks.Read_Input_Registers = null
+      if Active_Slave_Callbacks = null or else
+         Active_Slave_Callbacks.Read_Input_Registers = null
       then
          return Exception_Illegal_Function;
       end if;
 
-      Res := Global_Slave_Callbacks.Read_Input_Registers
-        (Global_Slave_Callbacks.User_Data,
+      Res := Active_Slave_Callbacks.Read_Input_Registers
+        (Active_Slave_Callbacks.User_Data,
          unsigned_short (Start_Address),
          unsigned_short (Quantity),
          C_Regs (0)'Access);
@@ -834,7 +995,7 @@ package body Ada_Modbus.C_API is
          end loop;
       end if;
 
-      return To_Ada_Status (Res);
+      return To_Slave_Ada_Status (Res);
    end Wrap_Read_Input_Registers;
 
    function Wrap_Write_Single_Coil
@@ -843,18 +1004,18 @@ package body Ada_Modbus.C_API is
    is
       Res : C_Status;
    begin
-      if Global_Slave_Callbacks = null or else
-         Global_Slave_Callbacks.Write_Single_Coil = null
+      if Active_Slave_Callbacks = null or else
+         Active_Slave_Callbacks.Write_Single_Coil = null
       then
          return Exception_Illegal_Function;
       end if;
 
-      Res := Global_Slave_Callbacks.Write_Single_Coil
-        (Global_Slave_Callbacks.User_Data,
+      Res := Active_Slave_Callbacks.Write_Single_Coil
+        (Active_Slave_Callbacks.User_Data,
          unsigned_short (Address),
          (if Value then 1 else 0));
 
-      return To_Ada_Status (Res);
+      return To_Slave_Ada_Status (Res);
    end Wrap_Write_Single_Coil;
 
    function Wrap_Write_Single_Register
@@ -863,18 +1024,18 @@ package body Ada_Modbus.C_API is
    is
       Res : C_Status;
    begin
-      if Global_Slave_Callbacks = null or else
-         Global_Slave_Callbacks.Write_Single_Register = null
+      if Active_Slave_Callbacks = null or else
+         Active_Slave_Callbacks.Write_Single_Register = null
       then
          return Exception_Illegal_Function;
       end if;
 
-      Res := Global_Slave_Callbacks.Write_Single_Register
-        (Global_Slave_Callbacks.User_Data,
+      Res := Active_Slave_Callbacks.Write_Single_Register
+        (Active_Slave_Callbacks.User_Data,
          unsigned_short (Address),
          unsigned_short (Value));
 
-      return To_Ada_Status (Res);
+      return To_Slave_Ada_Status (Res);
    end Wrap_Write_Single_Register;
 
    function Wrap_Write_Multiple_Coils
@@ -885,10 +1046,10 @@ package body Ada_Modbus.C_API is
       type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
         with Convention => C;
       C_Bytes : aliased C_Byte_Array (0 .. Bytes'Last) := [others => 0];
-      Res : C_Status;
+      Res     : C_Status;
    begin
-      if Global_Slave_Callbacks = null or else
-         Global_Slave_Callbacks.Write_Multiple_Coils = null
+      if Active_Slave_Callbacks = null or else
+         Active_Slave_Callbacks.Write_Multiple_Coils = null
       then
          return Exception_Illegal_Function;
       end if;
@@ -898,13 +1059,13 @@ package body Ada_Modbus.C_API is
          C_Bytes (I) := unsigned_char (Bytes (I));
       end loop;
 
-      Res := Global_Slave_Callbacks.Write_Multiple_Coils
-        (Global_Slave_Callbacks.User_Data,
+      Res := Active_Slave_Callbacks.Write_Multiple_Coils
+        (Active_Slave_Callbacks.User_Data,
          unsigned_short (Start_Address),
          unsigned_short (Values'Length),
          C_Bytes (0)'Access);
 
-      return To_Ada_Status (Res);
+      return To_Slave_Ada_Status (Res);
    end Wrap_Write_Multiple_Coils;
 
    function Wrap_Write_Multiple_Registers
@@ -914,10 +1075,10 @@ package body Ada_Modbus.C_API is
       type C_Reg_Array is array (Natural range <>) of aliased unsigned_short
         with Convention => C;
       C_Regs : aliased C_Reg_Array (0 .. Values'Length - 1);
-      Res : C_Status;
+      Res    : C_Status;
    begin
-      if Global_Slave_Callbacks = null or else
-         Global_Slave_Callbacks.Write_Multiple_Registers = null
+      if Active_Slave_Callbacks = null or else
+         Active_Slave_Callbacks.Write_Multiple_Registers = null
       then
          return Exception_Illegal_Function;
       end if;
@@ -926,13 +1087,13 @@ package body Ada_Modbus.C_API is
          C_Regs (I - Values'First) := unsigned_short (Values (I));
       end loop;
 
-      Res := Global_Slave_Callbacks.Write_Multiple_Registers
-        (Global_Slave_Callbacks.User_Data,
+      Res := Active_Slave_Callbacks.Write_Multiple_Registers
+        (Active_Slave_Callbacks.User_Data,
          unsigned_short (Start_Address),
          unsigned_short (Values'Length),
          C_Regs (0)'Access);
 
-      return To_Ada_Status (Res);
+      return To_Slave_Ada_Status (Res);
    end Wrap_Write_Multiple_Registers;
 
    function Modbus_Slave_Create
@@ -942,7 +1103,7 @@ package body Ada_Modbus.C_API is
    is
       use Ada_Modbus.Slave;
 
-      Ptr : Slave_Context_Ptr;
+      Ptr      : Slave_Context_Ptr := null;
       Ada_Mode : Ada_Modbus.Slave.Protocol_Mode;
    begin
       if Callbacks = null then
@@ -952,14 +1113,22 @@ package body Ada_Modbus.C_API is
       case Mode is
          when C_Mode_RTU   => Ada_Mode := Ada_Modbus.Slave.RTU;
          when C_Mode_ASCII => Ada_Mode := Ada_Modbus.Slave.ASCII;
-         when others       => Ada_Mode := Ada_Modbus.Slave.TCP;
+         when C_Mode_TCP   => Ada_Mode := Ada_Modbus.Slave.TCP;
+         when others       => return System.Null_Address;
       end case;
+
+      if Mode = C_Mode_TCP then
+         if Unit_Id > 247 and then Unit_Id /= 255 then
+            return System.Null_Address;
+         end if;
+      else
+         if Unit_Id < 1 or else Unit_Id > 247 then
+            return System.Null_Address;
+         end if;
+      end if;
 
       Ptr := new Slave_Context_Wrapper;
       Ptr.C_Callbacks := Callbacks.all;
-
-      --  Store callbacks globally for wrapper functions
-      Global_Slave_Callbacks := Callbacks;  --  adalang-analyzer: ignore Function_Side_Effect -- rationale: C callback trampoline requires global state
 
       Ptr.Config :=
         (Mode      => Ada_Mode,
@@ -979,7 +1148,6 @@ package body Ada_Modbus.C_API is
               Wrap_Write_Multiple_Coils'Unrestricted_Access,
             Write_Multiple_Registers =>
               Wrap_Write_Multiple_Registers'Unrestricted_Access,
-            --  New FCs not yet exposed via C API
             Read_Exception_Status    => null,
             Diagnostics              => null,
             Report_Server_Id         => null,
@@ -987,15 +1155,23 @@ package body Ada_Modbus.C_API is
             Read_Write_Registers     => null));
 
       return To_Slave_Handle (Ptr);
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         if Ptr /= null then
+            Free_Slave (Ptr);
+         end if;
+         return System.Null_Address;
    end Modbus_Slave_Create;
 
    procedure Modbus_Slave_Destroy (Handle : C_Slave_Handle) is
       Ptr : Slave_Context_Ptr := To_Slave_Ptr (Handle);
    begin
       if Ptr /= null then
-         Global_Slave_Callbacks := null;
          Free_Slave (Ptr);
       end if;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         null;
    end Modbus_Slave_Destroy;
 
    function Modbus_Slave_Process
@@ -1005,47 +1181,71 @@ package body Ada_Modbus.C_API is
       Response        : access unsigned_char;
       Response_Size   : int) return int
    is
-      Ptr : constant Slave_Context_Ptr := To_Slave_Ptr (Handle);
-      Req_Buf  : Byte_Array (0 .. Natural (Request_Length) - 1);
-      Resp_Buf : Byte_Array (0 .. Natural (Response_Size) - 1);
-      Resp_Len : Natural;
-      Send_Resp : Boolean;
-
-      type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
-        with Convention => C;
-      type C_Byte_Ptr is access all C_Byte_Array (0 .. 259);
-      function To_C_Ptr is new Ada.Unchecked_Conversion
-        (System.Address, C_Byte_Ptr);
-
-      C_Req : constant C_Byte_Ptr := To_C_Ptr (Request.all'Address);
-      C_Resp : constant C_Byte_Ptr := To_C_Ptr (Response.all'Address);
+      Ptr     : constant Slave_Context_Ptr := To_Slave_Ptr (Handle);
+      Prev_CB : constant Slave_Callbacks_Access := Active_Slave_Callbacks;
    begin
-      if Ptr = null or else Request = null or else Response = null then
+      if Ptr = null
+        or else Request = null
+        or else Response = null
+        or else Request_Length < 1
+        or else Response_Size < 1
+      then
          return -1;
       end if;
 
-      --  Store callbacks for wrapper functions
-      Global_Slave_Callbacks := Ptr.C_Callbacks'Unchecked_Access;  --  adalang-analyzer: ignore Function_Side_Effect -- rationale: C callback trampoline requires global state
+      declare
+         Max_Frame : constant Natural :=
+           (case Ptr.Config.Mode is
+               when Ada_Modbus.Slave.ASCII => 513,
+               when Ada_Modbus.Slave.TCP   => 260,
+               when Ada_Modbus.Slave.RTU   => 256);
+      begin
+         if Request_Length > int (Max_Frame) then
+            return -1;
+         end if;
 
-      --  Copy request
-      for I in Req_Buf'Range loop
-         Req_Buf (I) := Byte (C_Req (I));
-      end loop;
+         declare
+            Req_Len   : constant Natural := Natural (Request_Length);
+            Req_Buf   : Byte_Array (0 .. Req_Len - 1);
+            Resp_Buf  : Byte_Array (0 .. Max_Frame - 1);
+            Resp_Len  : Natural := 0;
+            Send_Resp : Boolean := False;
 
-      Ada_Modbus.Slave.Process_Request
-        (Ptr.Config, Req_Buf, Natural (Request_Length),
-         Resp_Buf, Resp_Len, Send_Resp);
+            type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
+              with Convention => C;
+            C_Req : C_Byte_Array (0 .. Req_Len - 1)
+              with Import, Address => Request.all'Address;
+            C_Resp : C_Byte_Array (0 .. Natural (Response_Size) - 1)
+              with Import, Address => Response.all'Address;
+         begin
+            for I in Req_Buf'Range loop
+               Req_Buf (I) := Byte (C_Req (I));
+            end loop;
 
-      if not Send_Resp then
-         return 0;  --  Broadcast, no response
-      end if;
+            Active_Slave_Callbacks := Ptr.C_Callbacks'Unchecked_Access;  --  adalang-analyzer: ignore Function_Side_Effect -- rationale: thread-local C callback trampoline for active call
+            Ada_Modbus.Slave.Process_Request
+              (Ptr.Config, Req_Buf, Req_Len, Resp_Buf, Resp_Len, Send_Resp);
+            Active_Slave_Callbacks := Prev_CB;  --  adalang-analyzer: ignore Function_Side_Effect -- rationale: restore previous thread-local callback trampoline
 
-      --  Copy response
-      for I in 0 .. Resp_Len - 1 loop
-         C_Resp (I) := unsigned_char (Resp_Buf (I));
-      end loop;
+            if not Send_Resp then
+               return 0;  --  Broadcast, no response
+            end if;
 
-      return int (Resp_Len);
+            if Resp_Len = 0 or else Resp_Len > Natural (Response_Size) then
+               return -1;
+            end if;
+
+            for I in 0 .. Resp_Len - 1 loop
+               C_Resp (I) := unsigned_char (Resp_Buf (I));
+            end loop;
+
+            return int (Resp_Len);
+         end;
+      end;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         Active_Slave_Callbacks := Prev_CB;  --  adalang-analyzer: ignore Function_Side_Effect -- rationale: restore previous thread-local callback trampoline
+         return -1;
    end Modbus_Slave_Process;
 
    function Modbus_TCP_Receive_Frame
@@ -1056,33 +1256,48 @@ package body Ada_Modbus.C_API is
       Length      : access int) return C_Status
    is
       Ptr : constant TCP_Connection_Ptr := To_Ptr (Handle);
-      Ada_Buf : Byte_Array (0 .. Natural (Buffer_Size) - 1);
-      Ada_Len : Natural;
-      Result : Status;
-
-      type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
-        with Convention => C;
-      type C_Byte_Ptr is access all C_Byte_Array (0 .. 259);
-      function To_C_Ptr is new Ada.Unchecked_Conversion
-        (System.Address, C_Byte_Ptr);
-      C_Buf : constant C_Byte_Ptr := To_C_Ptr (Buffer.all'Address);
    begin
-      if Ptr = null or else Buffer = null or else Length = null then
-         return C_Invalid_Request;
-      end if;
-
-      Receive_Frame (Ptr.all, Ada_Buf, Ada_Len, Natural (Timeout_Ms), Result);
-
-      if Result = Success then
-         for I in 0 .. Ada_Len - 1 loop
-            C_Buf (I) := unsigned_char (Ada_Buf (I));
-         end loop;
-         Length.all := int (Ada_Len);
-      else
+      if Length /= null then
          Length.all := 0;
       end if;
 
-      return To_C_Status (Result);
+      if Ptr = null
+        or else Buffer = null
+        or else Length = null
+        or else Buffer_Size < 8
+        or else Timeout_Ms < 0
+      then
+         return C_Invalid_Request;
+      end if;
+
+      declare
+         Buf_Cap : constant Natural := Natural'Min (Natural (Buffer_Size), 260);
+         Ada_Buf : Byte_Array (0 .. Buf_Cap - 1);
+         Ada_Len : Natural := 0;
+         Result  : Status;
+
+         type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
+           with Convention => C;
+         C_Buf : C_Byte_Array (0 .. Buf_Cap - 1)
+           with Import, Address => Buffer.all'Address;
+      begin
+         Receive_Frame (Ptr.Conn, Ada_Buf, Ada_Len, Natural (Timeout_Ms), Result);
+
+         if Result = Success then
+            for I in 0 .. Ada_Len - 1 loop
+               C_Buf (I) := unsigned_char (Ada_Buf (I));
+            end loop;
+            Length.all := int (Ada_Len);
+         end if;
+
+         return To_C_Status (Result);
+      end;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         if Length /= null then
+            Length.all := 0;
+         end if;
+         return C_Frame_Error;
    end Modbus_TCP_Receive_Frame;
 
    function Modbus_TCP_Send_Frame
@@ -1091,26 +1306,35 @@ package body Ada_Modbus.C_API is
       Length : int) return C_Status
    is
       Ptr : constant TCP_Connection_Ptr := To_Ptr (Handle);
-      Ada_Frame : Byte_Array (0 .. Natural (Length) - 1);
-      Result : Status;
-
-      type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
-        with Convention => C;
-      type C_Byte_Ptr is access all C_Byte_Array (0 .. 259);
-      function To_C_Ptr is new Ada.Unchecked_Conversion
-        (System.Address, C_Byte_Ptr);
-      C_Frame : constant C_Byte_Ptr := To_C_Ptr (Frame.all'Address);
    begin
-      if Ptr = null or else Frame = null then
+      if Ptr = null
+        or else Frame = null
+        or else Length < 1
+        or else Length > 260
+      then
          return C_Invalid_Request;
       end if;
 
-      for I in Ada_Frame'Range loop
-         Ada_Frame (I) := Byte (C_Frame (I));
-      end loop;
+      declare
+         Frame_Len : constant Natural := Natural (Length);
+         Ada_Frame : Byte_Array (0 .. Frame_Len - 1);
+         Result    : Status;
 
-      Send_Frame (Ptr.all, Ada_Frame, Result);
-      return To_C_Status (Result);
+         type C_Byte_Array is array (Natural range <>) of aliased unsigned_char
+           with Convention => C;
+         C_Frame : C_Byte_Array (0 .. Frame_Len - 1)
+           with Import, Address => Frame.all'Address;
+      begin
+         for I in Ada_Frame'Range loop
+            Ada_Frame (I) := Byte (C_Frame (I));
+         end loop;
+
+         Send_Frame (Ptr.Conn, Ada_Frame, Result);
+         return To_C_Status (Result);
+      end;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return C_Frame_Error;
    end Modbus_TCP_Send_Frame;
 
    ---------------------
@@ -1121,17 +1345,21 @@ package body Ada_Modbus.C_API is
      (Status : C_Status) return Interfaces.C.Strings.chars_ptr is
    begin
       if Status >= 0 and then Status <= 16 then
-         return Interfaces.C.Strings.New_String
-           (String (Status_Strings (Integer (Status))));
+         return To_Chars_Ptr (Status_Strings (Integer (Status)).all'Address);
       else
-         return Interfaces.C.Strings.New_String ("Unknown Status");
+         return To_Chars_Ptr (Unknown_Status_C_Str'Address);
       end if;
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return To_Chars_Ptr (Unknown_Status_C_Str'Address);
    end Modbus_Status_String;
 
    function Modbus_Version return Interfaces.C.Strings.chars_ptr is
    begin
-      return Interfaces.C.Strings.New_String
-        (Version_Str (1 .. Version_Str'Length - 1));
+      return To_Chars_Ptr (Version_C_Str'Address);
+   exception
+      when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: C FFI boundary must not propagate Ada exceptions
+         return To_Chars_Ptr (Version_C_Str'Address);
    end Modbus_Version;
 
 end Ada_Modbus.C_API;

@@ -58,12 +58,15 @@ is
    --  Field Descriptor   --
    -------------------------
 
+   subtype Scale_Factor_Float is Float range -1.0E20 .. 1.0E20;
+   subtype Scale_Offset_Float is Float range -1.0E30 .. 1.0E30;
+
    type Field_Descriptor is record
-      Reg    : Natural    := 0;        --  Source register index in input array
-      Kind   : Scale_Kind := Raw_U16;  --  Scaling function to apply
-      SF_Reg : Natural    := 0;        --  Scale factor register index (SF_* kinds)
-      Factor : Float      := 1.0;      --  Multiplier (Factor_*/Affine_* kinds)
-      Offset : Float      := 0.0;      --  Offset (Affine_* kinds)
+      Reg    : Natural            := 0;        --  Source register index in input array
+      Kind   : Scale_Kind         := Raw_U16;  --  Scaling function to apply
+      SF_Reg : Natural            := 0;        --  Scale factor register index (SF_* kinds)
+      Factor : Scale_Factor_Float := 1.0;      --  Multiplier (Factor_*/Affine_* kinds)
+      Offset : Scale_Offset_Float := 0.0;      --  Offset (Affine_* kinds)
    end record;
 
    type Field_Descriptor_Array is array (Positive range <>) of Field_Descriptor;
@@ -84,11 +87,18 @@ is
 
       --  Record must consist entirely of 32-bit Float fields
       pragma Compile_Time_Error
-        (Scaled_Record'Size mod 32 /= 0,
-         "Scaled_Record size must be a multiple of 32 bits (Float)");
+        (Scaled_Record'Size = 0 or else Scaled_Record'Size mod 32 /= 0,
+         "Scaled_Record size must be positive and a multiple of 32 bits (Float)");
 
       --  Number of Float fields in the record
       Field_Count : constant Positive := Scaled_Record'Size / 32;
+
+      pragma Compile_Time_Error
+        (Fields'Length /= Scaled_Record'Size / 32,
+         "Fields length must equal Scaled_Record'Size / 32");
+
+      --  Minimum 0-based register array length required by Fields
+      function Min_Required_Registers return Natural;
 
       ---------------
       --  Decode   --
@@ -101,7 +111,9 @@ is
       function From_Registers
         (Regs  : Register_Array;
          Order : Utilities.Word_Order :=
-           Utilities.Big_Endian) return Scaled_Record;
+           Utilities.Big_Endian) return Scaled_Record
+        with Pre => Regs'First = 0
+                    and then Regs'Length >= Min_Required_Registers;
 
    end Map;
 

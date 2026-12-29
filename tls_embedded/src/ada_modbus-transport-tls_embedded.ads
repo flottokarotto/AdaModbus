@@ -154,6 +154,10 @@ private
       Current_State : Connection_State := Disconnected;
       Rx_Plain      : Byte_Array (0 .. Rx_Plain_Capacity - 1) := [others => 0];
       Rx_Len        : Natural range 0 .. Rx_Plain_Capacity := 0;
+      Tx_Plain      : Byte_Array (0 .. Protocol.TCP.Max_ADU_Size - 1) := [others => 0];
+      Tx_Off        : Natural range 0 .. Protocol.TCP.Max_ADU_Size := 0;
+      Tx_Len        : Natural range 0 .. Protocol.TCP.Max_ADU_Size := 0;
+      Close_Pending : Boolean := False;
    end record;
 
 end Ada_Modbus.Transport.TLS_Embedded;

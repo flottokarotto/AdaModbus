@@ -55,7 +55,6 @@ project Cortex_M4_TLS is
          "-Os",
          "-fno-tree-vrp",
          "-gnatn",
-         "-gnatp",
          "-ffunction-sections",
          "-fdata-sections",
          "-fstack-usage");

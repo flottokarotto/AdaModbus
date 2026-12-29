@@ -40,22 +40,39 @@ echo ""
 # Create temp files for output
 SLAVE_LOG=$(mktemp)
 MASTER_LOG=$(mktemp)
-trap "rm -f $SLAVE_LOG $MASTER_LOG; kill %1 2>/dev/null || true" EXIT
+SLAVE_PID=""
+cleanup() {
+    if [ -n "$SLAVE_PID" ]; then
+        kill "$SLAVE_PID" 2>/dev/null || true
+        wait "$SLAVE_PID" 2>/dev/null || true
+    fi
+    rm -f "$SLAVE_LOG" "$MASTER_LOG"
+}
+trap cleanup EXIT
 
 # Start slave QEMU instance in background
 # Uses QEMU 8.x chardev syntax for socket
 echo "Starting slave QEMU (port $PORT)..."
 qemu-system-arm -M lm3s6965evb -nographic -semihosting \
     -kernel "$SLAVE_ELF" \
-    -chardev socket,id=serial0,host=localhost,port=$PORT,server=on,wait=off \
+    -chardev socket,id=serial0,host=127.0.0.1,port=$PORT,server=on,wait=off \
     -serial chardev:serial0 \
     > "$SLAVE_LOG" 2>&1 &
 
 SLAVE_PID=$!
 echo "Slave PID: $SLAVE_PID"
 
-# Wait for slave to start up and open the socket
-sleep 2
+# Wait for slave to open TCP port (up to 10s)
+python3 -c "import socket, time
+for _ in range(50):
+    try:
+        s = socket.create_connection(('127.0.0.1', $PORT), 0.2)
+        s.close()
+        break
+    except OSError:
+        time.sleep(0.2)
+else:
+    raise SystemExit('ERROR: Slave QEMU did not open port $PORT')"
 
 # Check if slave is still running
 if ! kill -0 $SLAVE_PID 2>/dev/null; then
@@ -73,13 +90,14 @@ echo ""
 # Run master and capture output
 timeout $TIMEOUT_SECONDS qemu-system-arm -M lm3s6965evb -nographic -semihosting \
     -kernel "$MASTER_ELF" \
-    -chardev socket,id=serial0,host=localhost,port=$PORT \
+    -chardev socket,id=serial0,host=127.0.0.1,port=$PORT \
     -serial chardev:serial0 \
     2>&1 | tee "$MASTER_LOG" || true
 
 # Kill the slave
 kill $SLAVE_PID 2>/dev/null || true
 wait $SLAVE_PID 2>/dev/null || true
+SLAVE_PID=""
 
 echo ""
 echo "=== Slave output ==="

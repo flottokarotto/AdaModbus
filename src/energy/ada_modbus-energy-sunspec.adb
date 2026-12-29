@@ -78,17 +78,20 @@ is
       Length := 0;
 
       for R of Registers loop
-         --  High byte first (big-endian)
+         --  High byte first (big-endian); stop at first NUL terminator
          declare
             Hi : constant Character := Character'Val (Natural (R / 256) mod 256);
             Lo : constant Character := Character'Val (Natural (R) mod 256);
          begin
-            if Idx < 32 and then Hi /= ASCII.NUL then
+            exit when Hi = ASCII.NUL;
+            if Idx < 32 then
                Idx := Idx + 1;
                Result (Idx) := Hi;
                Length := Idx;
             end if;
-            if Idx < 32 and then Lo /= ASCII.NUL then
+
+            exit when Lo = ASCII.NUL;
+            if Idx < 32 then
                Idx := Idx + 1;
                Result (Idx) := Lo;
                Length := Idx;
@@ -137,9 +140,13 @@ is
          Count    => Reg_Count,
          Response => Result);
 
-      if Result = Success and then Reg_Count = 2 then
-         Is_Valid := Values (0) = SunS_ID_High and then
-                     Values (1) = SunS_ID_Low;
+      if Result = Success then
+         if Reg_Count = 2 then
+            Is_Valid := Values (0) = SunS_ID_High and then
+                        Values (1) = SunS_ID_Low;
+         else
+            Result := Invalid_Response;
+         end if;
       end if;
    end Decode_Check_SunSpec_Response;
 
@@ -184,9 +191,13 @@ is
          Count    => Reg_Count,
          Response => Result);
 
-      if Result = Success and then Reg_Count = 2 then
-         Header.ID     := Model_ID (Values (0));
-         Header.Length := Model_Length (Values (1));
+      if Result = Success then
+         if Reg_Count = 2 then
+            Header.ID     := Model_ID (Values (0));
+            Header.Length := Model_Length (Values (1));
+         else
+            Result := Invalid_Response;
+         end if;
       end if;
    end Decode_Model_Header_Response;
 
@@ -218,15 +229,16 @@ is
      (Iterator : in out Model_Iterator;
       Length   : Model_Length)
    is
-      New_Offset : Register_Address;
+      New_Offset : constant Natural :=
+        Natural (Iterator.Current_Offset) + 2 + Natural (Length);
    begin
-      --  Move past header (2) + model data
-      New_Offset := Iterator.Current_Offset + 2 + Register_Address (Length);
-
-      if New_Offset >= Iterator.Max_Offset then
+      --  Move past header (2) + model data without 16-bit wraparound
+      if New_Offset >= Natural (Iterator.Max_Offset)
+        or else Natural (Iterator.Base_Address) + New_Offset > 65534
+      then
          Iterator.Is_Valid := False;
       else
-         Iterator.Current_Offset := New_Offset;
+         Iterator.Current_Offset := Register_Address (New_Offset);
       end if;
    end Advance_Model_Iterator;
 
