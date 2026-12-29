@@ -530,7 +530,7 @@ const char* modbus_status_string(modbus_status_t status);
 
 /**
  * @brief Get library version string
- * @return Version string (e.g., "0.1.0-dev")
+ * @return Version string (e.g., "3.0.0")
  */
 const char* modbus_version(void);
 

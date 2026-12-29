@@ -1,6 +1,6 @@
 name = "adamodbus_tls_embedded"
 description = "Pure-Ada/SPARK ZFP/light-compatible TLS 1.3 transport for AdaModbus using sparktls-embedded"
-version = "1.0.0"
+version = "3.0.0"
 licenses = "MIT"
 authors = ["Florian Fischer <florian.j.a.fischer@icloud.com>"]
 maintainers = ["Florian Fischer <florian.j.a.fischer@icloud.com>"]

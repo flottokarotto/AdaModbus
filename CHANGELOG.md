@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-29
+
+### Breaking Changes
+- Replaced OpenSSL and mbedTLS (`tls_mbed/`) backends with pure-Ada, zero-C-dependency vendored **SPARKTLS** (`tls/`, TLS 1.3/1.2) and **sparktls-embedded** (`tls_embedded/`, bare-metal ZFP/light TLS 1.3).
+- `adamodbus_tls` now requires GNAT >= 16 and `adamodbus` `^3.0.0`.
+- `Ada_Modbus.Transport.Serial.Flush_Output` parameter mode changed from `in out` to `in` (backwards-compatible for callers, stricter signature).
+
+### Added
+- Pure-Ada TLS 1.3/1.2 transport (`adamodbus_tls`) using vendored `SPARKTLS`, `SPARKTLSCrypto`, and `SPARKX509` (no OpenSSL or C dependencies).
+- Bare-metal embedded TLS 1.3 transport (`adamodbus_tls_embedded`) using vendored `sparktls-embedded` (zero heap, zero tasking, classic X25519 and post-quantum hybrid X25519MLKEM768 key exchange), with Cortex-M4 QEMU loopback example (`examples/embedded/cortex_m4_tls`).
+- Consolidated third-party license notices (`NOTICE`, `THIRD_PARTY_LICENSES.txt`) at repository root.
+- `AdaLang_Analyzer` static analysis gate in CI with SARIF upload to GitHub Code Scanning and artifact reports.
+
+### Fixed
+- Thread-safety issue in C API `Modbus_TCP_Last_Error` (removed shared global `Error_Buffer`).
+- Uninitialized `out` parameters on error paths in C API (`Master_Receive`, `Read_Regs`, `Wrap_Read_*`) and `Ada_Modbus.Transport.Serial.Receive`.
+- Static analysis cleanups across core, transport, SunSpec, and TLS packages (removed unused `with System;`, redundant case alternative, redundant exception handler; deduplicated `SunSpec.Meter` scaling helpers).
+- CI compatibility fixes for `lcov` 2.4, QEMU installation, and `pymodbus` 3.13+ datastore API.
+
 ## [2.0.0] - 2026-03-01
 
 ### Breaking Changes

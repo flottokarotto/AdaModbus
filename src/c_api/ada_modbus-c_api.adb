@@ -15,7 +15,7 @@ package body Ada_Modbus.C_API is
    use Ada_Modbus.Transport.TCP;
 
    --  Version string (statically allocated)
-   Version_Str : aliased constant String := "0.1.0-dev" & ASCII.NUL;
+   Version_Str : aliased constant String := "3.0.0" & ASCII.NUL;
 
    --  Status strings
    type Status_String is new String (1 .. 32);
