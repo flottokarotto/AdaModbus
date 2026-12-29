@@ -81,8 +81,7 @@ is
                              when 4 => Phase_AB,
                              when 5 => Phase_BC,
                              when 6 => Phase_CA,
-                             when 7 => Phase_ABC,
-                             when others => Phase_ABC);
+                             when others => Phase_ABC);  --  7 (Phase_ABC) and unknown default to 3-phase
    end Decode_Settings;
 
 end Ada_Modbus.Energy.SunSpec.Settings;

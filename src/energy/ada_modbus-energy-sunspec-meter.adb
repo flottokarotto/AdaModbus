@@ -6,6 +6,16 @@ package body Ada_Modbus.Energy.SunSpec.Meter
   with SPARK_Mode => On
 is
 
+   --  Helper to apply scale factor with signed interpretation
+   function Scaled_Signed
+     (Val : Register_Value; S : Scale_Factor) return Float is
+     (if Is_Implemented_Int16 (Val) then Apply_Scale_Signed (Val, S) else 0.0);
+
+   --  Helper for unsigned values
+   function Scaled
+     (Val : Register_Value; S : Scale_Factor) return Float is
+     (if Is_Implemented (Val) then Apply_Scale (Val, S) else 0.0);
+
    --------------------------------
    -- Decode_Meter_Scale_Factors --
    --------------------------------
@@ -37,41 +47,18 @@ is
       Data       : out Meter_Data)
    is
       Base : constant Natural := Regs'First;
-
-      --  Helper to apply scale factor with signed interpretation
-      function Scaled_Signed (Reg_Offset : Natural; S : Scale_Factor) return Float is
-         Val : constant Register_Value := Regs (Base + Reg_Offset - 2);
-      begin
-         if Is_Implemented_Int16 (Val) then
-            return Apply_Scale_Signed (Val, S);
-         else
-            return 0.0;
-         end if;
-      end Scaled_Signed;
-
-      --  Helper for unsigned values
-      function Scaled (Reg_Offset : Natural; S : Scale_Factor) return Float is
-         Val : constant Register_Value := Regs (Base + Reg_Offset - 2);
-      begin
-         if Is_Implemented (Val) then
-            return Apply_Scale (Val, S);
-         else
-            return 0.0;
-         end if;
-      end Scaled;
-
    begin
       Data.Meter_Kind := Meter_Kind;
 
       --  Totals
-      Data.Total_Current    := Scaled_Signed (Reg_A, SF.A_SF);
-      Data.Total_Voltage    := Scaled (Reg_PhV, SF.V_SF);   --  L-N average
-      Data.Total_Voltage_LL := Scaled (Reg_PPV, SF.V_SF);   --  L-L average
-      Data.Total_Power      := Scaled_Signed (Reg_W, SF.W_SF);
-      Data.Total_VA      := Scaled_Signed (Reg_VA, SF.VA_SF);
-      Data.Total_VAR     := Scaled_Signed (Reg_VAR, SF.VAR_SF);
-      Data.Total_PF      := Scaled_Signed (Reg_PF, SF.PF_SF);
-      Data.Frequency     := Scaled (Reg_Hz, SF.Hz_SF);
+      Data.Total_Current    := Scaled_Signed (Regs (Base + Reg_A - 2), SF.A_SF);
+      Data.Total_Voltage    := Scaled (Regs (Base + Reg_PhV - 2), SF.V_SF);   --  L-N average
+      Data.Total_Voltage_LL := Scaled (Regs (Base + Reg_PPV - 2), SF.V_SF);   --  L-L average
+      Data.Total_Power      := Scaled_Signed (Regs (Base + Reg_W - 2), SF.W_SF);
+      Data.Total_VA      := Scaled_Signed (Regs (Base + Reg_VA - 2), SF.VA_SF);
+      Data.Total_VAR     := Scaled_Signed (Regs (Base + Reg_VAR - 2), SF.VAR_SF);
+      Data.Total_PF      := Scaled_Signed (Regs (Base + Reg_PF - 2), SF.PF_SF);
+      Data.Frequency     := Scaled (Regs (Base + Reg_Hz - 2), SF.Hz_SF);
 
       --  Initialize energy to 0 (decoded in Decode_Meter_Phases if available)
       Data.Total_Exp_Wh := 0.0;
@@ -94,28 +81,6 @@ is
    is
       Base : constant Natural := Regs'First;
 
-      --  Helper for signed values
-      function Scaled_Signed (Reg_Offset : Natural; S : Scale_Factor) return Float is
-         Val : constant Register_Value := Regs (Base + Reg_Offset - 2);
-      begin
-         if Is_Implemented_Int16 (Val) then
-            return Apply_Scale_Signed (Val, S);
-         else
-            return 0.0;
-         end if;
-      end Scaled_Signed;
-
-      --  Helper for unsigned values
-      function Scaled (Reg_Offset : Natural; S : Scale_Factor) return Float is
-         Val : constant Register_Value := Regs (Base + Reg_Offset - 2);
-      begin
-         if Is_Implemented (Val) then
-            return Apply_Scale (Val, S);
-         else
-            return 0.0;
-         end if;
-      end Scaled;
-
       --  Decode 32-bit energy value using Scaling.Apply_U32 (proven)
       function Decode_Energy (Reg_Offset : Natural) return Float is
          Hi : constant Register_Value := Regs (Base + Reg_Offset - 2);
@@ -129,32 +94,32 @@ is
 
    begin
       --  Phase A
-      Data.Phase_A.Current_A  := Scaled_Signed (Reg_AphA, SF.A_SF);
-      Data.Phase_A.Voltage_V  := Scaled (Reg_PhVphA, SF.V_SF);
-      Data.Phase_A.Power_W    := Scaled_Signed (Reg_WphA, SF.W_SF);
-      Data.Phase_A.VA         := Scaled_Signed (Reg_VAphA, SF.VA_SF);
-      Data.Phase_A.VAR        := Scaled_Signed (Reg_VARphA, SF.VAR_SF);
-      Data.Phase_A.PF         := Scaled_Signed (Reg_PFphA, SF.PF_SF);
+      Data.Phase_A.Current_A  := Scaled_Signed (Regs (Base + Reg_AphA - 2), SF.A_SF);
+      Data.Phase_A.Voltage_V  := Scaled (Regs (Base + Reg_PhVphA - 2), SF.V_SF);
+      Data.Phase_A.Power_W    := Scaled_Signed (Regs (Base + Reg_WphA - 2), SF.W_SF);
+      Data.Phase_A.VA         := Scaled_Signed (Regs (Base + Reg_VAphA - 2), SF.VA_SF);
+      Data.Phase_A.VAR        := Scaled_Signed (Regs (Base + Reg_VARphA - 2), SF.VAR_SF);
+      Data.Phase_A.PF         := Scaled_Signed (Regs (Base + Reg_PFphA - 2), SF.PF_SF);
       Data.Phase_A.Energy_Exp := Decode_Energy (Reg_TotWhExpPhA);
       Data.Phase_A.Energy_Imp := Decode_Energy (Reg_TotWhImpPhA);
 
       --  Phase B
-      Data.Phase_B.Current_A  := Scaled_Signed (Reg_AphB, SF.A_SF);
-      Data.Phase_B.Voltage_V  := Scaled (Reg_PhVphB, SF.V_SF);
-      Data.Phase_B.Power_W    := Scaled_Signed (Reg_WphB, SF.W_SF);
-      Data.Phase_B.VA         := Scaled_Signed (Reg_VAphB, SF.VA_SF);
-      Data.Phase_B.VAR        := Scaled_Signed (Reg_VARphB, SF.VAR_SF);
-      Data.Phase_B.PF         := Scaled_Signed (Reg_PFphB, SF.PF_SF);
+      Data.Phase_B.Current_A  := Scaled_Signed (Regs (Base + Reg_AphB - 2), SF.A_SF);
+      Data.Phase_B.Voltage_V  := Scaled (Regs (Base + Reg_PhVphB - 2), SF.V_SF);
+      Data.Phase_B.Power_W    := Scaled_Signed (Regs (Base + Reg_WphB - 2), SF.W_SF);
+      Data.Phase_B.VA         := Scaled_Signed (Regs (Base + Reg_VAphB - 2), SF.VA_SF);
+      Data.Phase_B.VAR        := Scaled_Signed (Regs (Base + Reg_VARphB - 2), SF.VAR_SF);
+      Data.Phase_B.PF         := Scaled_Signed (Regs (Base + Reg_PFphB - 2), SF.PF_SF);
       Data.Phase_B.Energy_Exp := Decode_Energy (Reg_TotWhExpPhB);
       Data.Phase_B.Energy_Imp := Decode_Energy (Reg_TotWhImpPhB);
 
       --  Phase C
-      Data.Phase_C.Current_A  := Scaled_Signed (Reg_AphC, SF.A_SF);
-      Data.Phase_C.Voltage_V  := Scaled (Reg_PhVphC, SF.V_SF);
-      Data.Phase_C.Power_W    := Scaled_Signed (Reg_WphC, SF.W_SF);
-      Data.Phase_C.VA         := Scaled_Signed (Reg_VAphC, SF.VA_SF);
-      Data.Phase_C.VAR        := Scaled_Signed (Reg_VARphC, SF.VAR_SF);
-      Data.Phase_C.PF         := Scaled_Signed (Reg_PFphC, SF.PF_SF);
+      Data.Phase_C.Current_A  := Scaled_Signed (Regs (Base + Reg_AphC - 2), SF.A_SF);
+      Data.Phase_C.Voltage_V  := Scaled (Regs (Base + Reg_PhVphC - 2), SF.V_SF);
+      Data.Phase_C.Power_W    := Scaled_Signed (Regs (Base + Reg_WphC - 2), SF.W_SF);
+      Data.Phase_C.VA         := Scaled_Signed (Regs (Base + Reg_VAphC - 2), SF.VA_SF);
+      Data.Phase_C.VAR        := Scaled_Signed (Regs (Base + Reg_VARphC - 2), SF.VAR_SF);
+      Data.Phase_C.PF         := Scaled_Signed (Regs (Base + Reg_PFphC - 2), SF.PF_SF);
       Data.Phase_C.Energy_Exp := Decode_Energy (Reg_TotWhExpPhC);
       Data.Phase_C.Energy_Imp := Decode_Energy (Reg_TotWhImpPhC);
 

@@ -38,9 +38,6 @@ package body Ada_Modbus.C_API is
       15 => "Gateway Path (10)" & [18 .. 32 => ASCII.NUL],
       16 => "Gateway Target (11)" & [20 .. 32 => ASCII.NUL]];
 
-   --  Last error buffer for TCP handles
-   Error_Buffer : aliased String (1 .. 256) := [others => ASCII.NUL];
-
    ---------------------
    --  Internal Types
    ---------------------
@@ -76,6 +73,7 @@ package body Ada_Modbus.C_API is
       Timeout_Ms : Natural) return Natural is
    begin
       if Ctx = null then
+         Buffer := [others => 0];
          return 0;
       end if;
       return Receive (Ctx.all, Buffer, Max_Length, Timeout_Ms);
@@ -337,14 +335,14 @@ package body Ada_Modbus.C_API is
    function Modbus_TCP_Last_Error
      (Handle : C_TCP_Handle) return Interfaces.C.Strings.chars_ptr
    is
+      Max_Error_Len : constant := 255;
       Ptr : constant TCP_Connection_Ptr := To_Ptr (Handle);
       Msg : constant String :=
         (if Ptr /= null then Last_Error (Ptr.all) else "Invalid handle");
-      Len : constant Natural := Natural'Min (Msg'Length, Error_Buffer'Length - 1);
+      Len : constant Natural := Natural'Min (Msg'Length, Max_Error_Len);
    begin
-      Error_Buffer := [others => ASCII.NUL];
-      Error_Buffer (1 .. Len) := Msg (Msg'First .. Msg'First + Len - 1);
-      return Interfaces.C.Strings.New_String (Error_Buffer (1 .. Len));
+      return Interfaces.C.Strings.New_String
+        (Msg (Msg'First .. Msg'First + Len - 1));
    end Modbus_TCP_Last_Error;
 
    ---------------------
@@ -711,6 +709,8 @@ package body Ada_Modbus.C_API is
       C_Bytes : aliased C_Byte_Array (0 .. Bytes'Last) := [others => 0];
       Res : C_Status;
    begin
+      Values := [others => False];
+
       if Global_Slave_Callbacks = null or else
          Global_Slave_Callbacks.Read_Coils = null
       then
@@ -745,6 +745,8 @@ package body Ada_Modbus.C_API is
       C_Bytes : aliased C_Byte_Array (0 .. Bytes'Last) := [others => 0];
       Res : C_Status;
    begin
+      Values := [others => False];
+
       if Global_Slave_Callbacks = null or else
          Global_Slave_Callbacks.Read_Discrete_Inputs = null
       then
@@ -778,6 +780,8 @@ package body Ada_Modbus.C_API is
         [others => 0];
       Res : C_Status;
    begin
+      Values := [others => 0];
+
       if Global_Slave_Callbacks = null or else
          Global_Slave_Callbacks.Read_Holding_Registers = null
       then
@@ -810,6 +814,8 @@ package body Ada_Modbus.C_API is
         [others => 0];
       Res : C_Status;
    begin
+      Values := [others => 0];
+
       if Global_Slave_Callbacks = null or else
          Global_Slave_Callbacks.Read_Input_Registers = null
       then
@@ -953,7 +959,7 @@ package body Ada_Modbus.C_API is
       Ptr.C_Callbacks := Callbacks.all;
 
       --  Store callbacks globally for wrapper functions
-      Global_Slave_Callbacks := Callbacks;
+      Global_Slave_Callbacks := Callbacks;  --  adalang-analyzer: ignore Function_Side_Effect -- rationale: C callback trampoline requires global state
 
       Ptr.Config :=
         (Mode      => Ada_Mode,
@@ -1019,7 +1025,7 @@ package body Ada_Modbus.C_API is
       end if;
 
       --  Store callbacks for wrapper functions
-      Global_Slave_Callbacks := Ptr.C_Callbacks'Unchecked_Access;
+      Global_Slave_Callbacks := Ptr.C_Callbacks'Unchecked_Access;  --  adalang-analyzer: ignore Function_Side_Effect -- rationale: C callback trampoline requires global state
 
       --  Copy request
       for I in Req_Buf'Range loop

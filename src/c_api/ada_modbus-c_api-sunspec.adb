@@ -33,6 +33,8 @@ package body Ada_Modbus.C_API.SunSpec is
       Temp : aliased array (0 .. Quantity - 1) of aliased unsigned_short;
       Result : C_Status;
    begin
+      Regs := [others => 0];
+
       Result := Internal_Read
         (Handle, Slave, Address, unsigned_short (Quantity),
          Temp (0)'Access, 3000);

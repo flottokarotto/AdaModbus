@@ -207,7 +207,7 @@ package body Ada_Modbus.Master is
 
                --  Parse TCP frame
                Protocol.TCP.Parse_Frame
-                 (Recv_Buf, Bytes_Received, Recv_Trans, Recv_Unit, Response, Resp_Len, Result);
+                 (Recv_Buf, Bytes_Received, Recv_Trans, Recv_Unit, Response, Resp_Len, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: TCP unit ID echoed by gateways may differ
 
                if Result /= Success then
                   return Result;
@@ -257,7 +257,7 @@ package body Ada_Modbus.Master is
       end if;
 
       --  Decode response
-      Protocol.Decode_Read_Bits_Response (Response, Resp_Len, Values, Count, Result);
+      Protocol.Decode_Read_Bits_Response (Response, Resp_Len, Values, Count, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates length via Result; Count not needed
 
       return Result;
    end Read_Coils;
@@ -293,7 +293,7 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      Protocol.Decode_Read_Bits_Response (Response, Resp_Len, Values, Count, Result);
+      Protocol.Decode_Read_Bits_Response (Response, Resp_Len, Values, Count, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates length via Result; Count not needed
 
       return Result;
    end Read_Discrete_Inputs;
@@ -329,7 +329,7 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      Protocol.Decode_Read_Registers_Response (Response, Resp_Len, Values, Count, Result);
+      Protocol.Decode_Read_Registers_Response (Response, Resp_Len, Values, Count, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates length via Result; Count not needed
 
       return Result;
    end Read_Holding_Registers;
@@ -365,7 +365,7 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      Protocol.Decode_Read_Registers_Response (Response, Resp_Len, Values, Count, Result);
+      Protocol.Decode_Read_Registers_Response (Response, Resp_Len, Values, Count, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates length via Result; Count not needed
 
       return Result;
    end Read_Input_Registers;
@@ -403,7 +403,7 @@ package body Ada_Modbus.Master is
          return Success;
       end if;
 
-      Protocol.Decode_Write_Single_Response (Response, Resp_Len, Resp_Addr, Resp_Val, Result);
+      Protocol.Decode_Write_Single_Response (Response, Resp_Len, Resp_Addr, Resp_Val, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
 
       return Result;
    end Write_Single_Coil;
@@ -440,7 +440,7 @@ package body Ada_Modbus.Master is
          return Success;
       end if;
 
-      Protocol.Decode_Write_Single_Response (Response, Resp_Len, Resp_Addr, Resp_Val, Result);
+      Protocol.Decode_Write_Single_Response (Response, Resp_Len, Resp_Addr, Resp_Val, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
 
       return Result;
    end Write_Single_Register;
@@ -477,7 +477,7 @@ package body Ada_Modbus.Master is
          return Success;
       end if;
 
-      Protocol.Decode_Write_Multiple_Response (Response, Resp_Len, Resp_Addr, Resp_Qty, Result);
+      Protocol.Decode_Write_Multiple_Response (Response, Resp_Len, Resp_Addr, Resp_Qty, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
 
       return Result;
    end Write_Multiple_Coils;
@@ -514,7 +514,7 @@ package body Ada_Modbus.Master is
          return Success;
       end if;
 
-      Protocol.Decode_Write_Multiple_Response (Response, Resp_Len, Resp_Addr, Resp_Qty, Result);
+      Protocol.Decode_Write_Multiple_Response (Response, Resp_Len, Resp_Addr, Resp_Qty, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
 
       return Result;
    end Write_Multiple_Registers;
@@ -582,7 +582,7 @@ package body Ada_Modbus.Master is
          return Result;
       end if;
 
-      Protocol.Decode_Diagnostics_Response (Response, Resp_Len, Resp_Sub, Data_Out, Result);
+      Protocol.Decode_Diagnostics_Response (Response, Resp_Len, Resp_Sub, Data_Out, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
 
       return Result;
    end Diagnostics;
@@ -662,7 +662,7 @@ package body Ada_Modbus.Master is
       end if;
 
       Protocol.Decode_Mask_Write_Register_Response
-        (Response, Resp_Len, Resp_Addr, Resp_And, Resp_Or, Result);
+        (Response, Resp_Len, Resp_Addr, Resp_And, Resp_Or, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
 
       return Result;
    end Mask_Write_Register;
@@ -701,7 +701,7 @@ package body Ada_Modbus.Master is
       end if;
 
       Protocol.Decode_Read_Write_Registers_Response
-        (Response, Resp_Len, Read_Values, Count, Result);
+        (Response, Resp_Len, Read_Values, Count, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates length via Result; Count not needed
 
       return Result;
    end Read_Write_Multiple_Registers;

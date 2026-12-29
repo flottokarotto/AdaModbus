@@ -2,8 +2,6 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
-with System;
-
 package body Ada_Modbus.Transport.LwIP is
 
    -------------

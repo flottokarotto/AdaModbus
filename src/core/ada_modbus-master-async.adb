@@ -683,7 +683,7 @@ package body Ada_Modbus.Master.Async is
 
                                  if Bytes_Rcvd > 0 then
                                     Protocol.TCP.Parse_Frame
-                                      (Recv_Buf, Bytes_Rcvd, Recv_Trans, Recv_Unit,
+                                      (Recv_Buf, Bytes_Rcvd, Recv_Trans, Recv_Unit,  --  adalang-analyzer: ignore Dead_Store -- rationale: async single-flight uses Result; header IDs not needed
                                        Response_PDU, Resp_Len, Parse_Result);
 
                                     if Parse_Result = Success then
@@ -750,7 +750,7 @@ package body Ada_Modbus.Master.Async is
                Resp_Val  : Register_Value;
             begin
                Protocol.Decode_Write_Single_Response
-                 (PDU, PDU_Len, Resp_Addr, Resp_Val, Result);
+                 (PDU, PDU_Len, Resp_Addr, Resp_Val, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
 
                if Req.On_Write /= null then
                   Req.On_Write
@@ -764,7 +764,7 @@ package body Ada_Modbus.Master.Async is
                Resp_Qty  : Natural;
             begin
                Protocol.Decode_Write_Multiple_Response
-                 (PDU, PDU_Len, Resp_Addr, Resp_Qty, Result);
+                 (PDU, PDU_Len, Resp_Addr, Resp_Qty, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: decoder validates response; echoed fields not needed
 
                if Req.On_Write /= null then
                   Req.On_Write

@@ -228,7 +228,7 @@ package body Ada_Modbus.Transport.TLS is
       SS  : Ada.Calendar.Formatting.Second_Duration;
    begin
       Ada.Calendar.Formatting.Split
-        (Now, Y, Mo, D, Hr, Mn, Sc, SS, Time_Zone => 0);
+        (Now, Y, Mo, D, Hr, Mn, Sc, SS, Time_Zone => 0);  --  adalang-analyzer: ignore Dead_Store -- rationale: sub-second SS not used by UTC_Time
       return
         (Year   => Y,
          Month  => Mo,
@@ -258,7 +258,7 @@ package body Ada_Modbus.Transport.TLS is
             begin
                SPARKTLS.Drop (Connection.Client_Sess.all, Connection.TLS_Pool.all);
             exception
-               when others => null;
+               when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
             end;
          end if;
          Free_Client_Session (Connection.Client_Sess);
@@ -269,7 +269,7 @@ package body Ada_Modbus.Transport.TLS is
             begin
                SPARKTLS.Drop (Connection.Server_Sess.all, Connection.TLS_Pool.all);
             exception
-               when others => null;
+               when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
             end;
          end if;
          Free_Server_Session (Connection.Server_Sess);
@@ -291,7 +291,7 @@ package body Ada_Modbus.Transport.TLS is
          begin
             GNAT.Sockets.Close_Socket (Connection.Sock);
          exception
-            when others => null;
+            when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
          end;
          Connection.Sock := GNAT.Sockets.No_Socket;
       end if;
@@ -540,7 +540,7 @@ package body Ada_Modbus.Transport.TLS is
             begin
                GNAT.Sockets.Close_Selector (Selector);
             exception
-               when others => null;
+               when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
             end;
          end if;
          Err     := To_Unbounded_String
@@ -551,7 +551,7 @@ package body Ada_Modbus.Transport.TLS is
             begin
                GNAT.Sockets.Close_Selector (Selector);
             exception
-               when others => null;
+               when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
             end;
          end if;
          Err     := To_Unbounded_String (Ada.Exceptions.Exception_Message (E));
@@ -1181,18 +1181,18 @@ package body Ada_Modbus.Transport.TLS is
          then
             begin
                SPARKTLS.Client.Close_Notify (Connection.Client_Sess.all);
-               Drain_And_Send (Connection, Send_OK, Err);
+               Drain_And_Send (Connection, Send_OK, Err);  --  adalang-analyzer: ignore Dead_Store -- rationale: best-effort close_notify during disconnect
             exception
-               when others => null;
+               when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
             end;
          elsif Connection.Server_Sess /= null
            and then SPARKTLS.State (Connection.Server_Sess.all) = SPARKTLS.Connected
          then
             begin
                SPARKTLS.Server.Close_Notify (Connection.Server_Sess.all);
-               Drain_And_Send (Connection, Send_OK, Err);
+               Drain_And_Send (Connection, Send_OK, Err);  --  adalang-analyzer: ignore Dead_Store -- rationale: best-effort close_notify during disconnect
             exception
-               when others => null;
+               when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
             end;
          end if;
       end if;
@@ -1376,14 +1376,14 @@ package body Ada_Modbus.Transport.TLS is
                   begin
                      GNAT.Sockets.Close_Selector (Selector);
                   exception
-                     when others => null;
+                     when others => null;  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: best-effort resource cleanup
                   end;
                end if;
                raise;
          end;
       end if;
 
-      GNAT.Sockets.Accept_Socket (Server.Sock, Client.Sock, Peer_Addr);
+      GNAT.Sockets.Accept_Socket (Server.Sock, Client.Sock, Peer_Addr);  --  adalang-analyzer: ignore Dead_Store -- rationale: peer address not needed
 
       declare
          Sock_Timeout : constant Duration := Duration (HS_Timeout) / 1000.0;

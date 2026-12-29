@@ -178,13 +178,12 @@ package body Ada_Modbus.Transport.Serial is
       Start    : constant Time := Clock;
       Deadline : constant Time := Start + Duration (Timeout_Ms) / 1000.0;
    begin
+      --  Initialize buffer before any return path
+      Buffer := [others => 0];
+
       if Conn.Current_State /= Open then
-         Buffer := [others => 0];
          return 0;
       end if;
-
-      --  Initialize buffer
-      Buffer := [others => 0];
 
       --  Read with timeout
       while Clock < Deadline and then Total < Max_Length loop
@@ -202,7 +201,7 @@ package body Ada_Modbus.Transport.Serial is
                exit;
             end if;
          exception
-            when others =>
+            when others =>  --  adalang-analyzer: ignore Exception_Swallowed -- rationale: retry serial read until timeout deadline
                null;  -- Continue waiting
          end;
 
@@ -231,21 +230,19 @@ package body Ada_Modbus.Transport.Serial is
       --  Read and discard until empty
       loop
          begin
-            GSC.Read (Conn.Port, Temp, Last);
+            GSC.Read (Conn.Port, Temp, Last);  --  adalang-analyzer: ignore Dead_Store -- rationale: flush intentionally discards read bytes
             exit when Last < 1;
          exception
             when others => exit;
          end;
       end loop;
-   exception
-      when others => null;
    end Flush_Input;
 
    ------------------
    -- Flush_Output --
    ------------------
 
-   procedure Flush_Output (Conn : in out Serial_Connection) is
+   procedure Flush_Output (Conn : Serial_Connection) is
    begin
       if Conn.Current_State /= Open then
          return;

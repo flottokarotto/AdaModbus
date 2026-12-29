@@ -8,6 +8,8 @@ on:
 
 env:
   ALIRE_VERSION: 2.1.0
+  ADALANG_ANALYZER_VERSION: 1.20.3
+  ADALANG_ANALYZER_SHA256: a96fb663aeb076b33c824cb0a8f54b6c949db09d8a1f2daa3c79dadd5fe03b94
 
 jobs:
   build-and-test:
@@ -206,3 +208,112 @@ jobs:
 
           alr exec -- gprbuild -p -P examples/embedded/cortex_m4_tls/cortex_m4_tls.gpr \
             -XTARGET=stm32f4 -XTLS_ARCH=stm32f4 -XADAMODBUS_ARCH=stm32f4 -XTLS_PQ_KEX=enabled
+
+  static-analysis:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: ${{ env.ALIRE_VERSION }}
+          toolchain: gnat_native^16
+          cache: true
+
+      - name: Cache Alire
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/alire
+          key: alire-static-${{ runner.os }}-${{ hashFiles('alire.toml') }}
+
+      - name: Cache AdaLang Analyzer
+        id: cache-adalang
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/adalang-analyzer/${{ env.ADALANG_ANALYZER_VERSION }}
+          key: adalang-analyzer-${{ runner.os }}-${{ env.ADALANG_ANALYZER_VERSION }}
+
+      - name: Install AdaLang Analyzer
+        if: steps.cache-adalang.outputs.cache-hit != 'true'
+        run: |
+          ARCHIVE="adalang_analyzer-${ADALANG_ANALYZER_VERSION}-linux-x86_64.tar.gz"
+          URL="https://github.com/mmartign/AdaLang_Analyzer/releases/download/v${ADALANG_ANALYZER_VERSION}/${ARCHIVE}"
+          DEST="$HOME/.cache/adalang-analyzer/${ADALANG_ANALYZER_VERSION}"
+          mkdir -p "$DEST"
+          curl -fsSL "$URL" -o "/tmp/${ARCHIVE}"
+          echo "${ADALANG_ANALYZER_SHA256}  /tmp/${ARCHIVE}" | sha256sum -c -
+          tar -xzf "/tmp/${ARCHIVE}" -C "$DEST"
+          rm -f "/tmp/${ARCHIVE}"
+
+      - name: Run AdaLang Analyzer
+        run: |
+          alr toolchain --select gnat_native^16 gprbuild
+          alr -n update
+          ANALYZER="$HOME/.cache/adalang-analyzer/${ADALANG_ANALYZER_VERSION}/adalang_analyzer-${ADALANG_ANALYZER_VERSION}-linux-x86_64/bin/adalang_analyzer"
+          "$ANALYZER" --version
+          mkdir -p adalang-reports
+
+          STATUS=0
+          set +e
+
+          run_project() {
+            local name="$1"
+            shift
+            echo "=== AdaLang Analyzer: ${name} ==="
+            GPR_PROJECT_PATH="${PWD}${GPR_PROJECT_PATH:+:$GPR_PROJECT_PATH}" \
+              alr exec -- "$ANALYZER" \
+              --recommended -checks=-Swappable_Parameters,-Null_Case_Alternative,-Duplicate_Subprogram -j0 \
+              --format=sarif --output="adalang-reports/${name}.sarif" "$@"
+            local rc=$?
+            if [ "$rc" -ne 0 ]; then
+              STATUS=1
+            fi
+            GPR_PROJECT_PATH="${PWD}${GPR_PROJECT_PATH:+:$GPR_PROJECT_PATH}" \
+              alr exec -- "$ANALYZER" \
+              --recommended -checks=-Swappable_Parameters,-Null_Case_Alternative,-Duplicate_Subprogram -j0 "$@" \
+              2>&1 | tee "adalang-reports/${name}.txt"
+            return 0
+          }
+
+          run_project adamodbus -P adamodbus.gpr
+          run_project adamodbus_tls -P tls/adamodbus_tls.gpr
+          run_project adamodbus_tls_embedded -P tls_embedded/adamodbus_tls_embedded.gpr \
+            -XTLS_ARCH=host -XADAMODBUS_ARCH=host
+
+          exit "$STATUS"
+
+      - name: Upload SARIF (adamodbus)
+        if: always() && hashFiles('adalang-reports/adamodbus.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        continue-on-error: true
+        with:
+          sarif_file: adalang-reports/adamodbus.sarif
+          category: adalang-adamodbus
+
+      - name: Upload SARIF (adamodbus_tls)
+        if: always() && hashFiles('adalang-reports/adamodbus_tls.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        continue-on-error: true
+        with:
+          sarif_file: adalang-reports/adamodbus_tls.sarif
+          category: adalang-adamodbus-tls
+
+      - name: Upload SARIF (adamodbus_tls_embedded)
+        if: always() && hashFiles('adalang-reports/adamodbus_tls_embedded.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        continue-on-error: true
+        with:
+          sarif_file: adalang-reports/adamodbus_tls_embedded.sarif
+          category: adalang-adamodbus-tls-embedded
+
+      - name: Upload analysis reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adalang-analyzer-reports
+          path: adalang-reports/

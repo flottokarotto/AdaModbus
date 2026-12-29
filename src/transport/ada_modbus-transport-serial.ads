@@ -82,7 +82,7 @@ package Ada_Modbus.Transport.Serial is
    procedure Flush_Input (Conn : in out Serial_Connection);
 
    --  Flush output buffer (wait until all data sent)
-   procedure Flush_Output (Conn : in out Serial_Connection);
+   procedure Flush_Output (Conn : Serial_Connection);
 
    -----------------------------------
    --  RTU timing helper functions  --

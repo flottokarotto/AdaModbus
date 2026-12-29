@@ -290,7 +290,7 @@ is
       DCW_Reg   : constant Register_Value := Regs (Base + MPPT_Mod_DCW);
       State_Reg : constant Register_Value := Regs (Base + MPPT_Mod_DCSt);
    begin
-      Module.Module_ID := Natural (Regs (Base + MPPT_Mod_ID));
+      Module.Module_ID := Natural (Regs (Base + MPPT_Mod_ID));  --  adalang-analyzer: ignore Ineffective_Operation -- rationale: MPPT_Mod_ID register offset is 0
 
       --  Check if values are implemented
       Module.Is_Valid := Is_Implemented (DCA_Reg) or else

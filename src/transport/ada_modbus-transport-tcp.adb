@@ -87,7 +87,7 @@ package body Ada_Modbus.Transport.TCP is
          begin
             Shutdown_Socket (Conn.Socket, Shut_Read_Write);
          exception
-            when Socket_Error => null;
+            when Socket_Error => null;  --  adalang-analyzer: ignore Empty_Exception_Handler -- rationale: best-effort socket shutdown during disconnect
          end;
          Close_Socket (Conn.Socket);
          Conn.Socket := No_Socket;
