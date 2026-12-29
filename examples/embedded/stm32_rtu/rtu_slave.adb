@@ -156,8 +156,8 @@ package body RTU_Slave is
 
    procedure Initialize is
    begin
-      --  Initialize SysTick for timing
-      STM32_SysTick.Initialize;
+      --  Initialize SysTick for timing (LM3S6965 QEMU runs at 50 MHz)
+      STM32_SysTick.Initialize (Clock_Hz => 50_000_000);
 
       --  Initialize UART
       LM3S_UART.Initialize (UART_Port, LM3S_UART.B9600);
@@ -213,7 +213,7 @@ package body RTU_Slave is
             Temp_Buffer : LM3S_UART.Byte_Array (0 .. 255);
          begin
             More_Data := LM3S_UART.Receive
-              (UART_Port, Temp_Buffer, Temp_Buffer'Length, 50);
+              (UART_Port, Temp_Buffer, Temp_Buffer'Length, 5);
             if More_Data > 0 and Request_Length + More_Data <= UART_Buffer'Length then
                UART_Buffer (Request_Length .. Request_Length + More_Data - 1) :=
                  Temp_Buffer (0 .. More_Data - 1);

@@ -35,17 +35,17 @@ is
    is
       Base       : constant Natural := Regs'First;
       WChaMax_SF : constant Scale_Factor :=
-        To_Scale_Factor (Regs (Base + Reg_WChaMax_SF - 2));
+        To_Scale_Factor (Regs (Base + (Reg_WChaMax_SF - 2)));
       MinRsv_SF  : constant Scale_Factor :=
-        To_Scale_Factor (Regs (Base + Reg_MinRsvPct_SF - 2));
+        To_Scale_Factor (Regs (Base + (Reg_MinRsvPct_SF - 2)));
       SOC_SF     : constant Scale_Factor :=
-        To_Scale_Factor (Regs (Base + Reg_ChaState_SF - 2));
+        To_Scale_Factor (Regs (Base + (Reg_ChaState_SF - 2)));
       Aval_SF    : constant Scale_Factor :=
-        To_Scale_Factor (Regs (Base + Reg_StorAval_SF - 2));
+        To_Scale_Factor (Regs (Base + (Reg_StorAval_SF - 2)));
       BatV_SF    : constant Scale_Factor :=
-        To_Scale_Factor (Regs (Base + Reg_InBatV_SF - 2));
+        To_Scale_Factor (Regs (Base + (Reg_InBatV_SF - 2)));
       Rate_SF    : constant Scale_Factor :=
-        To_Scale_Factor (Regs (Base + Reg_InOutWRte_SF - 2));
+        To_Scale_Factor (Regs (Base + (Reg_InOutWRte_SF - 2)));
    begin
       Data :=
         (Max_Charge_W       => 0.0,
@@ -57,40 +57,44 @@ is
          Charge_Rate_Pct    => 0.0,
          Status             => Off);
 
-      if Is_Implemented (Regs (Base + Reg_WChaMax - 2)) then
-         Data.Max_Charge_W := Apply_Scale (Regs (Base + Reg_WChaMax - 2), WChaMax_SF);
+      --  Reg_WChaMax is at offset 2 (Base)
+      if Is_Implemented (Regs (Base)) then
+         Data.Max_Charge_W := Apply_Scale (Regs (Base), WChaMax_SF);
       end if;
 
-      if Is_Implemented (Regs (Base + Reg_MinRsvPct - 2)) then
+      if Is_Implemented (Regs (Base + (Reg_MinRsvPct - 2))) then
          Data.Min_Reserve_Pct :=
-           Apply_Scale (Regs (Base + Reg_MinRsvPct - 2), MinRsv_SF);
+           Apply_Scale (Regs (Base + (Reg_MinRsvPct - 2)), MinRsv_SF);
       end if;
 
-      if Is_Implemented (Regs (Base + Reg_ChaState - 2)) then
-         Data.SOC_Percent := Apply_Scale (Regs (Base + Reg_ChaState - 2), SOC_SF);
+      if Is_Implemented (Regs (Base + (Reg_ChaState - 2))) then
+         Data.SOC_Percent :=
+           Apply_Scale (Regs (Base + (Reg_ChaState - 2)), SOC_SF);
       end if;
 
-      if Is_Implemented (Regs (Base + Reg_StorAval - 2)) then
-         Data.Available_Ah := Apply_Scale (Regs (Base + Reg_StorAval - 2), Aval_SF);
+      if Is_Implemented (Regs (Base + (Reg_StorAval - 2))) then
+         Data.Available_Ah :=
+           Apply_Scale (Regs (Base + (Reg_StorAval - 2)), Aval_SF);
       end if;
 
-      if Is_Implemented (Regs (Base + Reg_InBatV - 2)) then
-         Data.Battery_Voltage_V := Apply_Scale (Regs (Base + Reg_InBatV - 2), BatV_SF);
+      if Is_Implemented (Regs (Base + (Reg_InBatV - 2))) then
+         Data.Battery_Voltage_V :=
+           Apply_Scale (Regs (Base + (Reg_InBatV - 2)), BatV_SF);
       end if;
 
-      if Is_Implemented_Int16 (Regs (Base + Reg_OutWRte - 2)) then
+      if Is_Implemented_Int16 (Regs (Base + (Reg_OutWRte - 2))) then
          Data.Discharge_Rate_Pct :=
-           Apply_Scale_Signed (Regs (Base + Reg_OutWRte - 2), Rate_SF);
+           Apply_Scale_Signed (Regs (Base + (Reg_OutWRte - 2)), Rate_SF);
       end if;
 
-      if Is_Implemented_Int16 (Regs (Base + Reg_InWRte - 2)) then
+      if Is_Implemented_Int16 (Regs (Base + (Reg_InWRte - 2))) then
          Data.Charge_Rate_Pct :=
-           Apply_Scale_Signed (Regs (Base + Reg_InWRte - 2), Rate_SF);
+           Apply_Scale_Signed (Regs (Base + (Reg_InWRte - 2)), Rate_SF);
       end if;
 
-      if Is_Implemented (Regs (Base + Reg_ChaSt - 2)) then
+      if Is_Implemented (Regs (Base + (Reg_ChaSt - 2))) then
          Data.Status :=
-           (case Regs (Base + Reg_ChaSt - 2) is
+           (case Regs (Base + (Reg_ChaSt - 2)) is
                when 1      => Off,
                when 2      => Empty,
                when 3      => Discharging,

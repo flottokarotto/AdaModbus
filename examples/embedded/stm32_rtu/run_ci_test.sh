@@ -57,7 +57,7 @@ qemu-system-arm -M lm3s6965evb -nographic -semihosting \
     -kernel "$SLAVE_ELF" \
     -chardev socket,id=serial0,host=127.0.0.1,port=$PORT,server=on,wait=off \
     -serial chardev:serial0 \
-    > "$SLAVE_LOG" 2>&1 &
+    < /dev/null > "$SLAVE_LOG" 2>&1 &
 
 SLAVE_PID=$!
 echo "Slave PID: $SLAVE_PID"
@@ -92,7 +92,7 @@ timeout $TIMEOUT_SECONDS qemu-system-arm -M lm3s6965evb -nographic -semihosting 
     -kernel "$MASTER_ELF" \
     -chardev socket,id=serial0,host=127.0.0.1,port=$PORT \
     -serial chardev:serial0 \
-    2>&1 | tee "$MASTER_LOG" || true
+    < /dev/null 2>&1 | tee "$MASTER_LOG" || true
 
 # Kill the slave
 kill $SLAVE_PID 2>/dev/null || true

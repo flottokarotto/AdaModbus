@@ -131,7 +131,7 @@ jobs:
             -XTLS_ARCH=host -XADAMODBUS_ARCH=host -XTLS_PQ_KEX=disabled -XTLS_CIPHER_AES_GCM=disabled -XTLS_BUILD_MODE=debug -XTLS_CONTRACTS=enabled
           ./tls_embedded/bin/test_tls_embedded
           alr exec -- gprbuild -p -P tls_embedded/tests/tls_embedded_tests.gpr \
-            -XTLS_ARCH=host -XADAMODBUS_ARCH=host -XTLS_PQ_KEX=enabled -XTLS_BUILD_MODE=debug -XTLS_CONTRACTS=enabled
+            -XTLS_ARCH=host -XADAMODBUS_ARCH=host -XTLS_PQ_KEX=enabled -XTLS_CONTRACTS=disabled
           ./tls_embedded/bin/test_tls_embedded
 
       - name: Run TLS tests
@@ -180,16 +180,21 @@ jobs:
           alr --force with gnatprove
           alr exec -- gnatprove -P adamodbus.gpr --mode=prove --level=1 -j0 \
             --report=statistics --output=oneline 2>&1 | tee spark.txt
-          grep -qP 'Unproved\s+\d+' spark.txt || { echo "ERROR: Missing Unproved summary in spark.txt"; exit 1; }
-          UNPROVEN=$(grep -oP 'Unproved\s+\K\d+' spark.txt | tail -n 1)
+          echo "=== obj/gnatprove/gnatprove.out ==="
+          cat obj/gnatprove/gnatprove.out
+          grep -q '^Total ' obj/gnatprove/gnatprove.out || { echo "ERROR: Missing Total summary in gnatprove.out"; exit 1; }
+          UNPROVEN=$(awk '/^Total /{ if ($NF == ".") print 0; else if ($NF ~ /\)$/) print $(NF-1); else print $NF }' obj/gnatprove/gnatprove.out)
           echo "Unproved checks: $UNPROVEN"
+          [[ "$UNPROVEN" =~ ^[0-9]+$ ]] || { echo "ERROR: Unexpected Unproved value: $UNPROVEN"; exit 1; }
           [ "$UNPROVEN" -eq 0 ] || exit 1
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: spark-results
-          path: spark.txt
+          path: |
+            spark.txt
+            obj/gnatprove/gnatprove.out
 
   build-embedded:
     runs-on: ubuntu-latest

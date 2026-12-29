@@ -3,6 +3,7 @@
 --  SPDX-License-Identifier: MIT
 
 with Interfaces;
+with Ada_Modbus.Scaling;
 
 package body Ada_Modbus.Energy.SunSpec.DER
   with SPARK_Mode => On
@@ -169,7 +170,7 @@ is
       if Hz_Raw = 16#FFFF_FFFF# then
          Status.Frequency_Hz := 0.0;
       else
-         Status.Frequency_Hz := Float (Hz_Raw) * Scale_Multipliers (SF.Hz_SF);
+         Status.Frequency_Hz := Scaling.Apply_U32 (Hz_Hi, Hz_Lo, SF.Hz_SF);
       end if;
 
       --  Throttle
@@ -192,17 +193,23 @@ is
       Regs      : out Register_Array;
       SF        : Scale_Factor := 0)
    is
+      use type Scaling.Scale_Factor;
       Pct_Val : Register_Value;
+      Mult    : constant Float := Scaling.Scale_Multipliers (-SF);
    begin
       --  Initialize all registers first
       Regs := [others => 0];
 
       --  NaN-safe clamp and scale to register units
-      if Limit_Pct in 0.0 .. 100.0 then
+      if Limit_Pct >= 0.0 then
          declare
-            Scaled : constant Float :=
-              Float'Rounding (Limit_Pct / Scale_Multipliers (SF));
+            Clamped : constant Float :=
+              (if Limit_Pct > 100.0 then 100.0 else Limit_Pct);
+            Scaled  : Float;
          begin
+            pragma Assert (Clamped >= 0.0 and then Clamped <= 100.0);
+            pragma Assert (Mult >= 1.0E-10 and then Mult <= 1.0E10);
+            Scaled := Float'Rounding (Clamped * Mult);
             if Scaled <= 0.0 then
                Pct_Val := 0;
             elsif Scaled >= 65535.0 then
@@ -210,14 +217,6 @@ is
             else
                Pct_Val := Register_Value (Scaled);
             end if;
-         end;
-      elsif Limit_Pct > 100.0 then
-         declare
-            Scaled : constant Float :=
-              Float'Rounding (100.0 / Scale_Multipliers (SF));
-         begin
-            Pct_Val :=
-              (if Scaled >= 65535.0 then 65535 else Register_Value (Scaled));
          end;
       else
          --  Negative or NaN -> fail closed to 0

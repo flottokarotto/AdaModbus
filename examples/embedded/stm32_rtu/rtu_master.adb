@@ -81,8 +81,8 @@ package body RTU_Master is
 
    procedure Initialize is
    begin
-      --  Initialize SysTick for timing
-      STM32_SysTick.Initialize;
+      --  Initialize SysTick for timing (LM3S6965 QEMU runs at 50 MHz)
+      STM32_SysTick.Initialize (Clock_Hz => 50_000_000);
 
       --  Initialize UART
       LM3S_UART.Initialize (UART_Port, LM3S_UART.B9600);
