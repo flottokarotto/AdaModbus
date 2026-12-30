@@ -170,7 +170,7 @@ static void test_strings_and_helpers(void) {
 
     const char* v1 = modbus_version();
     const char* v2 = modbus_version();
-    check("modbus_version returns 3.0.0", v1 != NULL && strcmp(v1, "3.0.0") == 0);
+    check("modbus_version returns 3.1.0", v1 != NULL && strcmp(v1, "3.1.0") == 0);
     check("modbus_version returns stable static ptr", v1 == v2);
 
     int all_ok = 1;

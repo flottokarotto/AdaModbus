@@ -10,7 +10,7 @@
 project Adamodbus_Embedded is
 
    for Library_Name use "adamodbus";
-   for Library_Version use "3.0.0";
+   for Library_Version use "3.1.0";
 
    --  Core sources + pure Ada_Modbus.Transport abstraction (no OS transports)
    for Source_Dirs use ("src/core", "src/energy", "src/transport");

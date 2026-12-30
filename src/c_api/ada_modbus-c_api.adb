@@ -19,7 +19,7 @@ package body Ada_Modbus.C_API is
 
    --  Static NUL-terminated C strings (never allocate, never free)
    Version_C_Str        : aliased constant char_array :=
-     To_C ("3.0.0", Append_Nul => True);
+     To_C ("3.1.0", Append_Nul => True);
    Unknown_Status_C_Str : aliased constant char_array :=
      To_C ("Unknown Status", Append_Nul => True);
    Invalid_Handle_C_Str : aliased constant char_array :=

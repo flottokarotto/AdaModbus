@@ -9,7 +9,7 @@
 project Adamodbus is
 
    for Library_Name use "adamodbus";
-   for Library_Version use "3.0.0";
+   for Library_Version use "3.1.0";
 
    Host_OS := external ("OS", "unix");
    case Host_OS is

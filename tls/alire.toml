@@ -1,6 +1,6 @@
 name = "adamodbus_tls"
 description = "Pure-Ada TLS 1.3/1.2 transport for AdaModbus using SPARKTLS"
-version = "3.0.0"
+version = "3.1.0"
 licenses = "MIT"
 authors = ["Florian Fischer <florian.j.a.fischer@icloud.com>"]
 maintainers = ["Florian Fischer <florian.j.a.fischer@icloud.com>"]
@@ -14,7 +14,7 @@ project-files = ["adamodbus_tls.gpr"]
 ADAMODBUS_BUILD_MODE = ["debug", "release"]
 
 [[depends-on]]
-adamodbus = "^3.0.0"
+adamodbus = "^3.1.0"
 
 [[depends-on]]
 gnat = ">=16"

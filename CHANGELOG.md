@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0] - 2026-12-30
+
+### Added
+- IPv6 support in `Ada_Modbus.Transport.TCP`: new `Listen (Conn, Bind_Address, Port, Result)` overload for IPv4/IPv6 addresses and bracket stripping (`[::1]`) in `Connect` and `Listen`.
+- OS-level serial draining (`tcdrain` on POSIX, `FlushFileBuffers` on Windows) and Linux RS-485 hardware direction control (`RS485_Config`, `Configure_RS485` via `TIOCSRS485`) via private `Ada_Modbus.Transport.Serial.Platform` backends.
+- Fragmented RTU and ASCII frame accumulation in `Ada_Modbus.Master` (`Receive_RTU_Frame`, `Receive_ASCII_Frame`).
+- `SPARK_Mode => On` on `Ada_Modbus.Master` (with `Side_Effects` on non-formal functions) and `Ada_Modbus.Transport.TLS_Embedded` (`190/190` checks proved, `0` unproved).
+- Stronger functional `Post` contracts on `Protocol.RTU`, `Protocol.TCP`, `Protocol.ASCII`, and `Gateway` (framing headers, lengths, and unit ID invariants).
+- Deterministic property-based fuzzing: `tests/fuzz/fuzz_runner` (`10,000` iterations × 6 targets), C API fuzzing (`2,000` iterations), and `tls_embedded` wire fuzzing (`500` client + `500` server sessions).
+- Comprehensive C API test suite (`82` tests, including Windows `CreateThread` portability), expanded unit tests (`279` AUnit tests), and new `Test_Serial`.
+- CI: `build-windows` job (`windows-latest`), LwIP strict compile check, `fuzz_runner`, `adamodbus_embedded` debug/release builds, and `tls_embedded` SPARK proof in `spark-verify`.
+
+### Changed
+- Runtime checks remain enabled in `release` mode across `adamodbus.gpr`; `-gnatp` is restricted to precondition-free leaf units (`CRC16`, `LRC`).
+- Strict GNAT style switches (`-gnatyaAbCdefhiIklnOprtx`) enabled across `adamodbus_embedded.gpr`, `tls/adamodbus_tls.gpr`, and `tls_embedded/adamodbus_tls_embedded.gpr`.
+- `SunSpec.Storage` (Model 124) aligned with official SunSpec JSON (`Encode_Read_Storage_Request`, `Decode_Storage_Registers`, `Decode_Storage_Response`) and `SunSpec.Meter` phase-to-phase voltage constants renamed (`Reg_PhVphAB/BC/CA`).
+
+### Fixed
+- Full code-review hardening across core protocol (overflow/bounds checks, partial TCP reads, TCP Unit ID `0`/`255` handling, `Gateway` unit/broadcast filtering), C API (thread-safe errors, bounds/NULL guards, multi-slave isolation, ASCII frames `> 260` B), transports (FD leaks, selector cleanup, LwIP fixes), and TLS/`TLS_Embedded` (alert preservation, stack scrubbing, `Buffer_Too_Small` retry).
+- Energy/SunSpec decoder hardening (NaN-safe clamping, signed power, NUL handling, 7 SunSpec models validated with `--strict-names`), explicit `Scale_Multipliers` proof bounds in `Scaling` and `SunSpec.Inverter`, and `SunSpec.Storage`/`SunSpec.DER` SPARK proofs (`1343/1343` checks proved, `0` unproved).
+- `spark-verify` CI summary check now parses `obj/gnatprove/gnatprove.out` (no silent fallback on missing summary) and uploads both `gnatprove.out` reports.
+- `examples/embedded/stm32_rtu`: SysTick configured to `50_000_000` Hz for `lm3s6965evb` QEMU (fixes 3.125× fast timeouts), redundant `More_Data` timeout reduced from `50` to `5` ms, and `< /dev/null` added to QEMU calls.
+
 ## [3.0.0] - 2026-12-29
 
 ### Breaking Changes

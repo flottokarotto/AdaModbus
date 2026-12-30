@@ -16,7 +16,7 @@ with "../adamodbus_embedded.gpr";
 library project Adamodbus_TLS_Embedded is
 
    for Library_Name use "adamodbus_tls_embedded";
-   for Library_Version use "3.0.0";
+   for Library_Version use "3.1.0";
    for Library_Kind use "static";
 
    type PQ_KEX_Kind is ("disabled", "enabled");

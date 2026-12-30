@@ -534,7 +534,7 @@ const char* modbus_status_string(modbus_status_t status);
 
 /**
  * @brief Get library version string
- * @return Static version string (e.g., "3.0.0", do NOT free)
+ * @return Static version string (e.g., "3.1.0", do NOT free)
  */
 const char* modbus_version(void);
 
