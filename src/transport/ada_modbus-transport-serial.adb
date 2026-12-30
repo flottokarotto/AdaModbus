@@ -4,6 +4,7 @@
 
 with Ada.Real_Time;
 with Ada.Streams;
+with Ada_Modbus.Transport.Serial.Platform;
 
 package body Ada_Modbus.Transport.Serial is
 
@@ -136,6 +137,28 @@ package body Ada_Modbus.Transport.Serial is
          Set_Error (Conn, "Unknown error opening serial port");
          Result := Frame_Error;
    end Open;
+
+   ---------------------
+   -- Configure_RS485 --
+   ---------------------
+
+   procedure Configure_RS485
+     (Conn   : in out Serial_Connection;
+      Config : RS485_Config;
+      Result : out Status)
+   is
+   begin
+      if Conn.Current_State /= Open then
+         Set_Error (Conn, "Serial port is not open");
+         Result := Frame_Error;
+         return;
+      end if;
+
+      Result := Platform.Configure_RS485 (Conn.Port, Config);
+      if Result = Frame_Error then
+         Set_Error (Conn, "Failed to configure RS-485 mode");
+      end if;
+   end Configure_RS485;
 
    -----------
    -- Close --
@@ -281,8 +304,10 @@ package body Ada_Modbus.Transport.Serial is
          return;
       end if;
 
-      --  GNAT.Serial_Communications doesn't expose tcdrain; wait >= 3.5 char times
-      delay Duration (Delay_Us) / 1_000_000.0;
+      --  Prefer OS-level tcdrain/FlushFileBuffers; fall back to 3.5 char delay
+      if not Platform.Drain_Output (Conn.Port) then
+         delay Duration (Delay_Us) / 1_000_000.0;
+      end if;
    end Flush_Output;
 
    --------------------------------

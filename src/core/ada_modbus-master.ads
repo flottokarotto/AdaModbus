@@ -33,7 +33,9 @@ generic
    --  Get current time in milliseconds (for timeout handling)
    with function Get_Tick_Ms return Interfaces.Unsigned_32;
 
-package Ada_Modbus.Master is
+package Ada_Modbus.Master
+  with SPARK_Mode => On
+is
 
    --  Protocol mode
    type Protocol_Mode is (RTU, ASCII, TCP);
@@ -70,7 +72,8 @@ package Ada_Modbus.Master is
       Quantity      : Coil_Count;
       Values        : out Coil_Array;
       Timeout_Ms    : Natural := 0) return Status
-     with Pre => Values'Length >= Natural (Quantity);
+     with Side_Effects,
+          Pre => Values'Length >= Natural (Quantity);
 
    --  Read Discrete Inputs (FC 02)
    function Read_Discrete_Inputs
@@ -80,7 +83,8 @@ package Ada_Modbus.Master is
       Quantity      : Coil_Count;
       Values        : out Coil_Array;
       Timeout_Ms    : Natural := 0) return Status
-     with Pre => Values'Length >= Natural (Quantity);
+     with Side_Effects,
+          Pre => Values'Length >= Natural (Quantity);
 
    --  Read Holding Registers (FC 03)
    function Read_Holding_Registers
@@ -90,7 +94,8 @@ package Ada_Modbus.Master is
       Quantity      : Register_Count;
       Values        : out Register_Array;
       Timeout_Ms    : Natural := 0) return Status
-     with Pre => Values'Length >= Natural (Quantity);
+     with Side_Effects,
+          Pre => Values'Length >= Natural (Quantity);
 
    --  Read Input Registers (FC 04)
    function Read_Input_Registers
@@ -100,7 +105,8 @@ package Ada_Modbus.Master is
       Quantity      : Register_Count;
       Values        : out Register_Array;
       Timeout_Ms    : Natural := 0) return Status
-     with Pre => Values'Length >= Natural (Quantity);
+     with Side_Effects,
+          Pre => Values'Length >= Natural (Quantity);
 
    -------------------------
    --  Write Functions    --
@@ -112,7 +118,8 @@ package Ada_Modbus.Master is
       Slave      : Unit_Id;
       Address    : Coil_Address;
       Value      : Coil_Value;
-      Timeout_Ms : Natural := 0) return Status;
+      Timeout_Ms : Natural := 0) return Status
+     with Side_Effects;
 
    --  Write Single Register (FC 06)
    function Write_Single_Register
@@ -120,7 +127,8 @@ package Ada_Modbus.Master is
       Slave      : Unit_Id;
       Address    : Register_Address;
       Value      : Register_Value;
-      Timeout_Ms : Natural := 0) return Status;
+      Timeout_Ms : Natural := 0) return Status
+     with Side_Effects;
 
    --  Write Multiple Coils (FC 15)
    function Write_Multiple_Coils
@@ -128,7 +136,8 @@ package Ada_Modbus.Master is
       Slave         : Unit_Id;
       Start_Address : Coil_Address;
       Values        : Coil_Array;
-      Timeout_Ms    : Natural := 0) return Status;
+      Timeout_Ms    : Natural := 0) return Status
+     with Side_Effects;
 
    --  Write Multiple Registers (FC 16)
    function Write_Multiple_Registers
@@ -136,7 +145,8 @@ package Ada_Modbus.Master is
       Slave         : Unit_Id;
       Start_Address : Register_Address;
       Values        : Register_Array;
-      Timeout_Ms    : Natural := 0) return Status;
+      Timeout_Ms    : Natural := 0) return Status
+     with Side_Effects;
 
    -------------------------------
    --  Diagnostic Functions    --
@@ -148,7 +158,8 @@ package Ada_Modbus.Master is
      (Ctx              : in out Master_Context;
       Slave            : Unit_Id;
       Exception_Status : out Byte;
-      Timeout_Ms       : Natural := 0) return Status;
+      Timeout_Ms       : Natural := 0) return Status
+     with Side_Effects;
 
    --  Diagnostics (FC 08)
    --  Sub-function 0x0000 = Return Query Data (echo test)
@@ -158,7 +169,8 @@ package Ada_Modbus.Master is
       Sub_Function : Interfaces.Unsigned_16;
       Data_In      : Interfaces.Unsigned_16;
       Data_Out     : out Interfaces.Unsigned_16;
-      Timeout_Ms   : Natural := 0) return Status;
+      Timeout_Ms   : Natural := 0) return Status
+     with Side_Effects;
 
    --  Report Server ID (FC 17)
    --  Returns slave identification and run status
@@ -169,7 +181,8 @@ package Ada_Modbus.Master is
       Run_Indicator : out Boolean;
       Add_Data      : out Byte_Array;
       Add_Data_Len  : out Natural;
-      Timeout_Ms    : Natural := 0) return Status;
+      Timeout_Ms    : Natural := 0) return Status
+     with Side_Effects;
 
    --  Mask Write Register (FC 22)
    --  Modifies a register using AND and OR masks:
@@ -180,7 +193,8 @@ package Ada_Modbus.Master is
       Address    : Register_Address;
       And_Mask   : Register_Value;
       Or_Mask    : Register_Value;
-      Timeout_Ms : Natural := 0) return Status;
+      Timeout_Ms : Natural := 0) return Status
+     with Side_Effects;
 
    --  Read/Write Multiple Registers (FC 23)
    --  Performs a write then a read in a single transaction
@@ -193,7 +207,8 @@ package Ada_Modbus.Master is
       Write_Start    : Register_Address;
       Write_Values   : Register_Array;
       Timeout_Ms     : Natural := 0) return Status
-     with Pre => Read_Values'Length >= Natural (Read_Quantity);
+     with Side_Effects,
+          Pre => Read_Values'Length >= Natural (Read_Quantity);
 
 private
 
@@ -206,6 +221,10 @@ private
       Response   : out Protocol.PDU_Buffer;
       Resp_Len   : out Natural;
       Timeout_Ms : Natural) return Status
-     with Pre => Req_Length > 0 and then Req_Length <= Protocol.Max_PDU_Size;
+     with Side_Effects,
+          Pre  => Req_Length > 0 and then Req_Length <= Protocol.Max_PDU_Size,
+          Post => (if Execute_Transaction'Result = Success
+                   then Resp_Len <= Protocol.Max_PDU_Size
+                   else Resp_Len = 0);
 
 end Ada_Modbus.Master;

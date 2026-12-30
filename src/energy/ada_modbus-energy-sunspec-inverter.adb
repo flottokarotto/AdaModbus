@@ -203,6 +203,9 @@ is
                SF        : constant Scale_Factor := To_Scale_Factor (Values (2));
             begin
                if Raw_Value /= 0 and then Raw_Value /= 16#FFFF_FFFF# then
+                  pragma Assert
+                    (Scale_Multipliers (SF) >= 1.0E-10
+                     and then Scale_Multipliers (SF) <= 1.0E10);
                   Energy_Wh := Float (Raw_Value) * Scale_Multipliers (SF);
                end if;
             end;

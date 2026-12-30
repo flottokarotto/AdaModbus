@@ -69,6 +69,7 @@ library project Adamodbus_TLS_Embedded is
         ("-gnat2022",
          "-gnatwa",
          "-gnatw.X",
+         "-gnatyaAbCdefhiIklnOprtx",
          "-ffunction-sections",
          "-fdata-sections",
          "-fstack-usage") &

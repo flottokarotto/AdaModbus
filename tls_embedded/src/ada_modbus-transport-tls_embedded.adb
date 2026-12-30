@@ -4,13 +4,22 @@
 
 with SPARKTLS.Profile;
 
-package body Ada_Modbus.Transport.TLS_Embedded is
+package body Ada_Modbus.Transport.TLS_Embedded
+  with SPARK_Mode => On
+is
 
    use type SPARKTLS.Action;
    use type SPARKTLS.N32;
    use type SPARKTLS.Session.Handshake_State;
 
-   procedure Reset_Buffers (Conn : in out TLS_Connection) is
+   procedure Reset_Buffers (Conn : in out TLS_Connection)
+     with Pre  => SPARKTLS.Session.Session_Invariant (Conn.Sess),
+          Post => Valid_Connection (Conn)
+                  and then Conn.Rx_Len = 0
+                  and then Conn.Tx_Off = 0
+                  and then Conn.Tx_Len = 0
+                  and then not Conn.Close_Pending
+   is
    begin
       Conn.Rx_Plain      := [others => 0];
       Conn.Rx_Len        := 0;
@@ -20,7 +29,9 @@ package body Ada_Modbus.Transport.TLS_Embedded is
       Conn.Close_Pending := False;
    end Reset_Buffers;
 
-   procedure Fail_Connection (Conn : in out TLS_Connection) is
+   procedure Fail_Connection (Conn : in out TLS_Connection)
+     with Post => Valid_Connection (Conn)
+   is
    begin
       SPARKTLS.Session.Drop (Conn.Sess);
       Reset_Buffers (Conn);
@@ -46,6 +57,8 @@ package body Ada_Modbus.Transport.TLS_Embedded is
    procedure Read_Plain_Into_Rx
      (Conn : in out TLS_Connection;
       OK   : out Boolean)
+     with Pre  => Valid_Connection (Conn),
+          Post => Valid_Connection (Conn)
    is
       Free : constant Natural := Rx_Plain_Capacity - Conn.Rx_Len;
       Tmp  : SPARKTLS.Byte_Seq (0 .. SPARKTLS.N32 (Rx_Plain_Capacity) - 1) :=
@@ -62,7 +75,12 @@ package body Ada_Modbus.Transport.TLS_Embedded is
       end if;
 
       SPARKTLS.Session.Read_Plaintext (Conn.Sess, Tmp (0 .. SPARKTLS.N32 (Free) - 1), Got);
+      if Natural (Got) > Free then
+         Got := SPARKTLS.N32 (Free);
+      end if;
       for I in 0 .. Natural (Got) - 1 loop
+         pragma Loop_Invariant (I < Free);
+         pragma Loop_Invariant (Conn.Rx_Len = Conn.Rx_Len'Loop_Entry);
          Conn.Rx_Plain (Conn.Rx_Len + I) := Byte (Tmp (SPARKTLS.N32 (I)));
       end loop;
       Conn.Rx_Len := Conn.Rx_Len + Natural (Got);
@@ -77,6 +95,8 @@ package body Ada_Modbus.Transport.TLS_Embedded is
      (Conn    : in out TLS_Connection;
       Handled : out Boolean;
       Act     : out Action)
+     with Pre  => Valid_Connection (Conn),
+          Post => Valid_Connection (Conn)
    is
       Plain   : SPARKTLS.Byte_Seq (0 .. SPARKTLS.N32 (Protocol.TCP.Max_ADU_Size) - 1) :=
         [others => 0];
@@ -109,6 +129,9 @@ package body Ada_Modbus.Transport.TLS_Embedded is
             return;
          end if;
 
+         if Natural (Written) > Rem_Len then
+            Written := SPARKTLS.N32 (Rem_Len);
+         end if;
          Conn.Tx_Off := Conn.Tx_Off + Natural (Written);
          if Conn.Tx_Off >= Conn.Tx_Len then
             Conn.Tx_Plain := [others => 0];
@@ -150,6 +173,8 @@ package body Ada_Modbus.Transport.TLS_Embedded is
       Raw_Act    : SPARKTLS.Action;
       Act        : out Action;
       Keep_Going : out Boolean)
+     with Pre  => Valid_Connection (Conn),
+          Post => Valid_Connection (Conn)
    is
       Read_OK : Boolean;
    begin
@@ -243,10 +268,13 @@ package body Ada_Modbus.Transport.TLS_Embedded is
    is
       OK : Boolean := False;
    begin
-      Conn.Current_State := Disconnected;
-      Reset_Buffers (Conn);
-
       SPARKTLS.Client.Init (Conn.Sess, Config, OK);
+      Conn.Rx_Plain      := [others => 0];
+      Conn.Rx_Len        := 0;
+      Conn.Tx_Plain      := [others => 0];
+      Conn.Tx_Off        := 0;
+      Conn.Tx_Len        := 0;
+      Conn.Close_Pending := False;
       if OK then
          Conn.Current_State := Handshaking;
          Result := Success;
@@ -295,6 +323,7 @@ package body Ada_Modbus.Transport.TLS_Embedded is
       end if;
 
       for Iter in 1 .. Protocol.TCP.Max_ADU_Size loop
+         pragma Loop_Invariant (Valid_Connection (Conn));
          SPARKTLS.Client.Advance (Conn.Sess, Raw_Act);
          Map_Raw_Action (Conn, Raw_Act, Act, Keep_Going);
          exit when not Keep_Going;
@@ -312,10 +341,13 @@ package body Ada_Modbus.Transport.TLS_Embedded is
    is
       OK : Boolean := False;
    begin
-      Conn.Current_State := Disconnected;
-      Reset_Buffers (Conn);
-
       SPARKTLS.Server.Init (Conn.Sess, Config, OK);
+      Conn.Rx_Plain      := [others => 0];
+      Conn.Rx_Len        := 0;
+      Conn.Tx_Plain      := [others => 0];
+      Conn.Tx_Off        := 0;
+      Conn.Tx_Len        := 0;
+      Conn.Close_Pending := False;
       if OK then
          Conn.Current_State := Handshaking;
          Result := Success;
@@ -364,6 +396,7 @@ package body Ada_Modbus.Transport.TLS_Embedded is
       end if;
 
       for Iter in 1 .. Protocol.TCP.Max_ADU_Size loop
+         pragma Loop_Invariant (Valid_Connection (Conn));
          SPARKTLS.Server.Advance (Conn.Sess, Raw_Act);
          Map_Raw_Action (Conn, Raw_Act, Act, Keep_Going);
          exit when not Keep_Going;
@@ -391,11 +424,18 @@ package body Ada_Modbus.Transport.TLS_Embedded is
       end if;
 
       while Offset < Data'Length loop
+         pragma Loop_Invariant (Offset < Data'Length);
+         pragma Loop_Invariant (Consumed = Offset);
+         pragma Loop_Invariant (Valid_Connection (Conn));
          Take := Natural'Min (Chunk_Max, Data'Length - Offset);
          for I in 0 .. Take - 1 loop
+            pragma Loop_Invariant (Offset + I < Data'Length);
             Buf (SPARKTLS.N32 (I)) := SPARKTLS.Byte (Data (Data'First + Offset + I));
          end loop;
          SPARKTLS.Session.Feed_Input (Conn.Sess, Buf (0 .. SPARKTLS.N32 (Take) - 1), Fed);
+         if Natural (Fed) > Take then
+            Fed := SPARKTLS.N32 (Take);
+         end if;
          Consumed := Consumed + Natural (Fed);
          Offset   := Offset + Natural (Fed);
          exit when Natural (Fed) < Take;
@@ -430,10 +470,17 @@ package body Ada_Modbus.Transport.TLS_Embedded is
       Buffer := [others => 0];
 
       while Offset < Buffer'Length and then SPARKTLS.Session.Has_Output (Conn.Sess) loop
+         pragma Loop_Invariant (Offset < Buffer'Length);
+         pragma Loop_Invariant (Length = Offset);
+         pragma Loop_Invariant (Valid_Connection (Conn));
          Want := Natural'Min (Chunk_Max, Buffer'Length - Offset);
          SPARKTLS.Session.Drain_Output (Conn.Sess, Tmp (0 .. SPARKTLS.N32 (Want) - 1), Got);
          exit when Got = 0;
+         if Natural (Got) > Want then
+            Got := SPARKTLS.N32 (Want);
+         end if;
          for I in 0 .. Natural (Got) - 1 loop
+            pragma Loop_Invariant (Offset + I < Buffer'Length);
             Buffer (Buffer'First + Offset + I) := Byte (Tmp (SPARKTLS.N32 (I)));
          end loop;
          Offset := Offset + Natural (Got);
@@ -530,13 +577,21 @@ package body Ada_Modbus.Transport.TLS_Embedded is
       Length := 0;
       Frame  := [others => 0];
 
-      if not Has_Frame (Conn) then
+      if Conn.Rx_Len < 6 or else Has_Invalid_MBAP (Conn) then
          Result := Frame_Error;
          return;
       end if;
 
       MBAP_Len := Natural (Conn.Rx_Plain (4)) * 256 + Natural (Conn.Rx_Plain (5));
       Total    := 6 + MBAP_Len;
+
+      if Total < 8
+        or else Total > Protocol.TCP.Max_ADU_Size
+        or else Conn.Rx_Len < Total
+      then
+         Result := Frame_Error;
+         return;
+      end if;
 
       if Frame'Length < Total then
          Result := Buffer_Too_Small;

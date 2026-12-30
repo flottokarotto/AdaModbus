@@ -4,7 +4,11 @@
  * @license MIT
  */
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <pthread.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -121,7 +125,11 @@ typedef struct {
     int                   ok;
 } server_arg_t;
 
+#ifdef _WIN32
+static DWORD WINAPI server_thread_fn(LPVOID arg) {
+#else
 static void* server_thread_fn(void* arg) {
+#endif
     server_arg_t* sa = (server_arg_t*)arg;
     modbus_tcp_handle_t client = NULL;
     uint8_t req[260];
@@ -129,7 +137,11 @@ static void* server_thread_fn(void* arg) {
     int req_len = 0;
 
     if (modbus_tcp_accept(sa->server, &client) != MODBUS_SUCCESS || client == NULL) {
+#ifdef _WIN32
+        return 0;
+#else
         return NULL;
+#endif
     }
 
     modbus_status_t st = modbus_tcp_receive_frame(client, req, (int)sizeof(req), 3000, &req_len);
@@ -142,7 +154,11 @@ static void* server_thread_fn(void* arg) {
 
     modbus_tcp_disconnect(client);
     modbus_tcp_destroy(client);
+#ifdef _WIN32
+    return 0;
+#else
     return NULL;
+#endif
 }
 
 /*============================================================================
@@ -445,8 +461,13 @@ static void test_tcp_loopback_roundtrip(void) {
     }
 
     server_arg_t sa = {server, slave, 0};
+#ifdef _WIN32
+    HANDLE th = CreateThread(NULL, 0, server_thread_fn, &sa, 0, NULL);
+    int rc = (th != NULL) ? 0 : -1;
+#else
     pthread_t th;
     int rc = pthread_create(&th, NULL, server_thread_fn, &sa);
+#endif
     check("server thread started", rc == 0);
 
     modbus_tcp_handle_t client = modbus_tcp_create();
@@ -463,7 +484,12 @@ static void test_tcp_loopback_roundtrip(void) {
     }
 
     if (rc == 0) {
+#ifdef _WIN32
+        WaitForSingleObject(th, INFINITE);
+        CloseHandle(th);
+#else
         pthread_join(th, NULL);
+#endif
     }
     check("server processed & responded", sa.ok == 1);
 
@@ -472,6 +498,73 @@ static void test_tcp_loopback_roundtrip(void) {
     modbus_tcp_close_server(server);
     modbus_tcp_destroy(server);
     modbus_slave_destroy(slave);
+}
+
+static uint64_t g_fuzz_state = 0x9E3779B97F4A7C15ULL;
+
+static uint64_t fuzz_next_u64(void) {
+    uint64_t x = g_fuzz_state;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    g_fuzz_state = x;
+    return x;
+}
+
+static void test_deterministic_fuzz(void) {
+    printf("Test: Deterministic C API Fuzz (2000 iterations)\n");
+
+    slave_ctx_t ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    modbus_slave_callbacks_t cb;
+    memset(&cb, 0, sizeof(cb));
+    cb.user_data = &ctx;
+    cb.read_holding_registers = cb_read_hr;
+    cb.write_multiple_registers = cb_write_mr;
+
+    modbus_slave_handle_t s_rtu = modbus_slave_create(MODBUS_MODE_RTU, 1, &cb);
+    modbus_slave_handle_t s_tcp = modbus_slave_create(MODBUS_MODE_TCP, 1, &cb);
+    modbus_slave_handle_t s_asc = modbus_slave_create(MODBUS_MODE_ASCII, 1, &cb);
+
+    uint8_t req[520];
+    uint8_t resp[520];
+    int ok = 1;
+
+    for (int i = 0; i < 2000; i++) {
+        int len = (int)(fuzz_next_u64() % sizeof(req));
+        for (int j = 0; j < len; j++) {
+            req[j] = (uint8_t)(fuzz_next_u64() & 0xFFU);
+        }
+
+        if (i % 4 == 0 && len >= 4 && len <= 256) {
+            uint16_t crc = rtu_crc16(req, len - 2);
+            req[len - 2] = (uint8_t)(crc & 0xFFU);
+            req[len - 1] = (uint8_t)((crc >> 8) & 0xFFU);
+        } else if (i % 4 == 1 && len >= 8 && len <= 260) {
+            req[2] = 0;
+            req[3] = 0;
+            req[4] = (uint8_t)((len - 6) >> 8);
+            req[5] = (uint8_t)((len - 6) & 0xFFU);
+            req[6] = 1;
+        } else if (i % 4 == 2 && len >= 9 && len <= 513) {
+            req[0] = ':';
+            req[len - 2] = '\r';
+            req[len - 1] = '\n';
+        }
+
+        int rcap = (int)(fuzz_next_u64() % 514U);
+        int r1 = modbus_slave_process(s_rtu, req, len, resp, rcap);
+        int r2 = modbus_slave_process(s_tcp, req, len, resp, rcap);
+        int r3 = modbus_slave_process(s_asc, req, len, resp, rcap);
+        if (r1 > rcap || r2 > rcap || r3 > rcap || r1 < -1 || r2 < -1 || r3 < -1) {
+            ok = 0;
+        }
+    }
+
+    modbus_slave_destroy(s_asc);
+    modbus_slave_destroy(s_tcp);
+    modbus_slave_destroy(s_rtu);
+    check("deterministic C API fuzz respects all buffer bounds", ok == 1);
 }
 
 int main(void) {
@@ -486,6 +579,8 @@ int main(void) {
     test_slave_modes_and_isolation();
     printf("\n");
     test_tcp_loopback_roundtrip();
+    printf("\n");
+    test_deterministic_fuzz();
     printf("\n");
 
     printf("===========================================\n");

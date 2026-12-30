@@ -1,0 +1,24 @@
+with "../../adamodbus.gpr";
+
+project Fuzz_Tests is
+
+   for Source_Dirs use (".");
+   for Object_Dir use "../../obj/fuzz_tests";
+   for Exec_Dir use "../../bin";
+   for Main use ("fuzz_runner.adb");
+   for Create_Missing_Dirs use "True";
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-gnatwa", "-gnatw.X", "-gnatyaAbCdefhiIklnOprtx", "-g", "-O2", "-gnata");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("Ada") use ("-E");
+   end Binder;
+
+   package Builder is
+      for Switches ("Ada") use ("-j0");
+   end Builder;
+
+end Fuzz_Tests;

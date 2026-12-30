@@ -37,7 +37,8 @@ is
       PDU         : PDU_Buffer;
       PDU_Length  : PDU_Data_Length)
      with Pre  => PDU_Length + 3 <= Max_ADU_Size,
-          Post => ADU_Length = PDU_Length + 3;
+          Post => ADU_Length = PDU_Length + 3
+                  and then ADU (0) = Byte (Slave);
 
    --  Parse RTU frame, extract PDU
    --  Verifies CRC and extracts slave address and PDU
@@ -47,7 +48,13 @@ is
       Slave      : out Unit_Id;
       PDU        : out PDU_Buffer;
       PDU_Length : out Natural;
-      Result     : out Status);
+      Result     : out Status)
+     with Post => (if Result = Success
+                   then ADU_Length >= 4
+                        and then PDU_Length = ADU_Length - 3
+                        and then PDU_Length <= Max_PDU_Size
+                        and then Slave <= Max_Serial_Unit_Id
+                   else PDU_Length = 0);
 
    --  Verify CRC of a complete RTU frame
    function Verify_CRC (ADU : Byte_Array) return Boolean

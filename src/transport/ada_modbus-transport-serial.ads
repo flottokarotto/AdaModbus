@@ -42,6 +42,17 @@ package Ada_Modbus.Transport.Serial is
    Default_Config : constant Serial_Config :=
      (Rate => B9600, Parity => None, Stop_Bits => One, Data_Bits => Eight);
 
+   --  RS-485 hardware half-duplex direction control configuration (Linux TIOCSRS485)
+   type RS485_Config is record
+      Enabled               : Boolean := False;
+      RTS_On_Send           : Boolean := True;
+      RTS_After_Send        : Boolean := False;
+      RX_During_TX          : Boolean := False;
+      Terminate_Bus         : Boolean := False;
+      Delay_RTS_Before_Send : Natural := 0;  --  ms
+      Delay_RTS_After_Send  : Natural := 0;  --  ms
+   end record;
+
    --  Get current connection state
    function State (Conn : Serial_Connection) return Connection_State;
 
@@ -59,6 +70,13 @@ package Ada_Modbus.Transport.Serial is
       Port_Name : String;
       Config    : Serial_Config := Default_Config;
       Result    : out Status);
+
+   --  Configure RS-485 mode on an open serial port.
+   --  Returns Not_Implemented on platforms without TIOCSRS485 support.
+   procedure Configure_RS485
+     (Conn   : in out Serial_Connection;
+      Config : RS485_Config;
+      Result : out Status);
 
    --  Close serial port
    procedure Close (Conn : in out Serial_Connection);

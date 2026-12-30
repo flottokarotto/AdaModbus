@@ -28,7 +28,11 @@ is
       RTU_Length      : out Natural;
       Transaction     : out Protocol.TCP.Transaction_Id;
       Result          : out Status;
-      Allow_Broadcast : Boolean := False);
+      Allow_Broadcast : Boolean := False)
+     with Post => (if Result = Success
+                   then RTU_Length >= 4
+                        and then RTU_Length <= Protocol.RTU.Max_ADU_Size
+                   else RTU_Length = 0);
 
    --  Convert a Modbus RTU response to a Modbus TCP response.
    --  Extracts the PDU from the RTU frame and wraps it in an MBAP frame
@@ -39,6 +43,10 @@ is
       Transaction     : Protocol.TCP.Transaction_Id;
       TCP_ADU        : out Protocol.TCP.ADU_Buffer;
       TCP_Length      : out Natural;
-      Result          : out Status);
+      Result          : out Status)
+     with Post => (if Result = Success
+                   then TCP_Length >= Protocol.TCP.MBAP_Header_Size + 1
+                        and then TCP_Length <= Protocol.TCP.Max_ADU_Size
+                   else TCP_Length = 0);
 
 end Ada_Modbus.Gateway;

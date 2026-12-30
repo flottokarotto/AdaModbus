@@ -22,7 +22,6 @@ is
       PDU_Length    : PDU_Data_Length)
    is
       Trans_Bytes  : constant Byte_Array := To_Big_Endian (Register_Value (Transaction));
-      Proto_Bytes  : constant Byte_Array := To_Big_Endian (Register_Value (Modbus_Protocol_ID));
       Length_Field : constant Natural := PDU_Length + 1;  --  Unit ID + PDU
       Len_Bytes    : constant Byte_Array := To_Big_Endian (Register_Value (Length_Field));
    begin
@@ -31,9 +30,9 @@ is
       ADU (0) := Trans_Bytes (0);
       ADU (1) := Trans_Bytes (1);
 
-      --  Protocol ID (bytes 2-3)
-      ADU (2) := Proto_Bytes (0);
-      ADU (3) := Proto_Bytes (1);
+      --  Protocol ID (bytes 2-3, always 0x0000 for Modbus)
+      ADU (2) := 0;
+      ADU (3) := 0;
 
       --  Length (bytes 4-5)
       ADU (4) := Len_Bytes (0);
@@ -44,6 +43,9 @@ is
 
       --  Copy PDU (bytes 7+)
       for I in 0 .. PDU_Length - 1 loop
+         pragma Loop_Invariant (ADU (2) = 0);
+         pragma Loop_Invariant (ADU (3) = 0);
+         pragma Loop_Invariant (ADU (6) = Byte (Unit));
          ADU (MBAP_Header_Size + I) := PDU (I);
       end loop;
 

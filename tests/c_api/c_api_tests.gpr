@@ -19,8 +19,15 @@ project C_API_Tests is
          "-D_POSIX_C_SOURCE=200809L");
    end Compiler;
 
+   Host_OS := external ("OS", "unix");
+
    package Linker is
-      for Default_Switches ("C") use ("-lpthread");
+      case Host_OS is
+         when "Windows_NT" =>
+            for Default_Switches ("C") use ("-lws2_32");
+         when others =>
+            for Default_Switches ("C") use ("-lpthread");
+      end case;
    end Linker;
 
    package Builder is

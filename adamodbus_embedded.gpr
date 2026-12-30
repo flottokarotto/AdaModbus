@@ -19,6 +19,7 @@ project Adamodbus_Embedded is
       "ada_modbus-transport-tcp.adb",
       "ada_modbus-transport-serial.ads",
       "ada_modbus-transport-serial.adb",
+      "ada_modbus-transport-serial-platform.ads",
       "ada_modbus-transport-lwip.ads",
       "ada_modbus-transport-lwip.adb");
 
@@ -46,6 +47,7 @@ project Adamodbus_Embedded is
         ("-gnat2022",
          "-gnatwa",
          "-gnatw.X",
+         "-gnatyaAbCdefhiIklnOprtx",
          "-ffunction-sections",
          "-fdata-sections");
 

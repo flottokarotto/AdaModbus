@@ -11,6 +11,17 @@ package body Ada_Modbus.Transport.TCP is
    use Ada.Real_Time;
    use type Ada.Streams.Stream_Element_Offset;
 
+   function Strip_Brackets (Host : String) return String is
+   begin
+      if Host'Length >= 2
+        and then Host (Host'First) = '['
+        and then Host (Host'Last) = ']'
+      then
+         return Host (Host'First + 1 .. Host'Last - 1);
+      end if;
+      return Host;
+   end Strip_Brackets;
+
    procedure Set_Error (Conn : in out TCP_Connection; Msg : String) is
       Len : constant Natural := Natural'Min (Msg'Length, Conn.Error_Msg'Length);
    begin
@@ -115,30 +126,34 @@ package body Ada_Modbus.Transport.TCP is
       end if;
 
       --  Resolve host before creating socket so Host_Error cannot leak an FD
+      declare
+         Clean_Host : constant String := Strip_Brackets (Host);
       begin
-         Lit_Addr := Inet_Addr (Host);
-         Is_Lit   := True;
-      exception
-         when Socket_Error =>
-            Is_Lit := False;
-      end;
-
-      if Is_Lit then
-         Address :=
-           (Family => Lit_Addr.Family,
-            Addr   => Lit_Addr,
-            Port   => Port_Type (Port));
-      else
-         declare
-            Resolved : constant Inet_Addr_Type :=
-              Addresses (Get_Host_By_Name (Host), 1);
          begin
-            Address :=
-              (Family => Resolved.Family,
-               Addr   => Resolved,
-               Port   => Port_Type (Port));
+            Lit_Addr := Inet_Addr (Clean_Host);
+            Is_Lit   := True;
+         exception
+            when Socket_Error =>
+               Is_Lit := False;
          end;
-      end if;
+
+         if Is_Lit then
+            Address :=
+              (Family => Lit_Addr.Family,
+               Addr   => Lit_Addr,
+               Port   => Port_Type (Port));
+         else
+            declare
+               Resolved : constant Inet_Addr_Type :=
+                 Addresses (Get_Host_By_Name (Clean_Host), 1);
+            begin
+               Address :=
+                 (Family => Resolved.Family,
+                  Addr   => Resolved,
+                  Port   => Port_Type (Port));
+            end;
+         end if;
+      end;
 
       --  Create socket
       Create_Socket (Conn.Socket, Address.Family, Socket_Stream);
@@ -219,11 +234,14 @@ package body Ada_Modbus.Transport.TCP is
    ------------
 
    procedure Listen
-     (Conn   : in out TCP_Connection;
-      Port   : Natural := 502;
-      Result : out Status)
+     (Conn         : in out TCP_Connection;
+      Bind_Address : String;
+      Port         : Natural := 502;
+      Result       : out Status)
    is
-      Address : Sock_Addr_Type;
+      Clean_Addr : constant String := Strip_Brackets (Bind_Address);
+      Bind_Addr  : Inet_Addr_Type;
+      Address    : Sock_Addr_Type;
    begin
       if Conn.Server_Socket /= No_Socket then
          Close_Server (Conn);
@@ -235,13 +253,17 @@ package body Ada_Modbus.Transport.TCP is
          return;
       end if;
 
-      Create_Socket (Conn.Server_Socket, Family_Inet, Socket_Stream);
+      Bind_Addr := Inet_Addr (Clean_Addr);
+
+      Create_Socket (Conn.Server_Socket, Bind_Addr.Family, Socket_Stream);
 
       --  Allow address reuse
       Set_Socket_Option (Conn.Server_Socket, Socket_Level, (Reuse_Address, True));
 
-      Address.Addr := Any_Inet_Addr;
-      Address.Port := Port_Type (Port);
+      Address :=
+        (Family => Bind_Addr.Family,
+         Addr   => Bind_Addr,
+         Port   => Port_Type (Port));
 
       Bind_Socket (Conn.Server_Socket, Address);
       Listen_Socket (Conn.Server_Socket, 5);
@@ -256,6 +278,15 @@ package body Ada_Modbus.Transport.TCP is
          end if;
          Set_Error (Conn, "Socket error during listen");
          Result := Frame_Error;
+   end Listen;
+
+   procedure Listen
+     (Conn   : in out TCP_Connection;
+      Port   : Natural := 502;
+      Result : out Status)
+   is
+   begin
+      Listen (Conn, "0.0.0.0", Port, Result);
    end Listen;
 
    -----------------------

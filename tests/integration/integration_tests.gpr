@@ -16,12 +16,23 @@ project Integration_Tests is
    type OS_Type is ("Windows_NT", "unix");
    OS : OS_Type := external ("OS", "unix");
 
-   --  Source directories
-   for Source_Dirs use (
-      ".",                           --  Integration test sources
-      "../../src/core",              --  Core library sources
-      "../../src/transport"          --  Transport sources
-   );
+   Host_OS := external ("OS", "unix");
+   case Host_OS is
+      when "Windows_NT" =>
+         for Source_Dirs use (
+            ".",                           --  Integration test sources
+            "../../src/core",              --  Core library sources
+            "../../src/transport",         --  Transport sources
+            "../../src/transport/windows"  --  Windows serial backend
+         );
+      when others =>
+         for Source_Dirs use (
+            ".",                           --  Integration test sources
+            "../../src/core",              --  Core library sources
+            "../../src/transport",         --  Transport sources
+            "../../src/transport/posix"    --  POSIX serial backend
+         );
+   end case;
 
    for Object_Dir use "../../obj/integration_tests";
    for Exec_Dir use "../../bin";

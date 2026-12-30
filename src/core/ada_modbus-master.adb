@@ -5,11 +5,66 @@
 with Ada_Modbus.Protocol.RTU;
 with Ada_Modbus.Protocol.ASCII;
 
-package body Ada_Modbus.Master is
+package body Ada_Modbus.Master
+  with SPARK_Mode => On
+is
 
    use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_32;
    use type Protocol.TCP.Transaction_Id;
+
+   -----------------------------------
+   -- Expected_RTU_Response_Length --
+   -----------------------------------
+
+   function Expected_RTU_Response_Length
+     (Buf : Protocol.RTU.ADU_Buffer;
+      Len : Natural) return Natural
+   is
+      FC : Byte;
+   begin
+      if Len < 2 then
+         return 0;
+      end if;
+
+      FC := Buf (1);
+
+      --  Exception response: Addr + (FC | 0x80) + Code + CRC16 = 5 bytes
+      if (FC and 16#80#) /= 0 then
+         return 5;
+      end if;
+
+      case FC is
+         when 1 | 2 | 3 | 4 | 17 | 23 =>
+            if Len < 3 then
+               return 0;
+            end if;
+            return Natural'Min (5 + Natural (Buf (2)), Protocol.RTU.Max_ADU_Size);
+         when 5 | 6 | 8 | 15 | 16 =>
+            return 8;
+         when 7 =>
+            return 5;
+         when 22 =>
+            return 10;
+         when others =>
+            return 0;
+      end case;
+   end Expected_RTU_Response_Length;
+
+   --------------------
+   -- Has_ASCII_CRLF --
+   --------------------
+
+   function Has_ASCII_CRLF
+     (Buf : Protocol.ASCII.Frame_Buffer;
+      Len : Natural) return Boolean
+   is
+   begin
+      return Len >= 2
+        and then Len <= Protocol.ASCII.Max_Frame_Size
+        and then Buf (Len - 2) = Protocol.ASCII.Frame_CR
+        and then Buf (Len - 1) = Protocol.ASCII.Frame_LF;
+   end Has_ASCII_CRLF;
 
    ----------------
    -- Initialize --
@@ -41,7 +96,7 @@ package body Ada_Modbus.Master is
    is
       Actual_Timeout : constant Natural :=
         (if Timeout_Ms > 0 then Timeout_Ms else Ctx.Config.Default_Timeout);
-      Start_Time     : constant Interfaces.Unsigned_32 := Get_Tick_Ms;
+      Start_Time     : Interfaces.Unsigned_32;
       Bytes_Sent     : Natural;
       Bytes_Received : Natural;
       Result         : Status;
@@ -49,15 +104,21 @@ package body Ada_Modbus.Master is
       function Receive_Exact
         (Buf    : out Byte_Array;
          Needed : Natural) return Natural
+        with Side_Effects,
+             Pre  => Needed = Buf'Length and then Buf'First = 0,
+             Post => Receive_Exact'Result <= Needed
       is
          Got     : Natural := 0;
          Chunk   : Natural;
+         Now     : Interfaces.Unsigned_32;
          Elapsed : Interfaces.Unsigned_32;
          Rem_Ms  : Natural;
       begin
          Buf := [others => 0];
          while Got < Needed loop
-            Elapsed := Get_Tick_Ms - Start_Time;
+            pragma Loop_Invariant (Got < Needed);
+            Now := Get_Tick_Ms;
+            Elapsed := Now - Start_Time;
             if Elapsed >= Interfaces.Unsigned_32 (Actual_Timeout) then
                exit;
             end if;
@@ -71,23 +132,112 @@ package body Ada_Modbus.Master is
                   Chunk := Needed - Got;
                end if;
                for I in 0 .. Chunk - 1 loop
-                  Buf (Buf'First + Got + I) := Part (I);
+                  pragma Loop_Invariant (Got + I < Needed);
+                  Buf (Got + I) := Part (I);
                end loop;
                Got := Got + Chunk;
             end;
          end loop;
          return Got;
       end Receive_Exact;
+
+      procedure Receive_RTU_Frame
+        (Buf      : out Protocol.RTU.ADU_Buffer;
+         Received : out Natural)
+        with Post => Received <= Protocol.RTU.Max_ADU_Size
+      is
+         Got     : Natural := 0;
+         Chunk   : Natural;
+         Now     : Interfaces.Unsigned_32;
+         Elapsed : Interfaces.Unsigned_32;
+         Rem_Ms  : Natural;
+         Exp_Len : Natural;
+         Want    : Natural;
+      begin
+         Buf := [others => 0];
+         while Got < Protocol.RTU.Max_ADU_Size loop
+            Now := Get_Tick_Ms;
+            Elapsed := Now - Start_Time;
+            if Elapsed >= Interfaces.Unsigned_32 (Actual_Timeout) then
+               exit;
+            end if;
+            Rem_Ms := Actual_Timeout - Natural (Elapsed);
+            Exp_Len := Expected_RTU_Response_Length (Buf, Got);
+            if Exp_Len > Got then
+               Want := Natural'Min (Exp_Len - Got, Protocol.RTU.Max_ADU_Size - Got);
+            else
+               Want := Protocol.RTU.Max_ADU_Size - Got;
+            end if;
+            declare
+               Part : Byte_Array (0 .. Want - 1);
+            begin
+               Chunk := Receive (Ctx.Transport, Part, Want, Rem_Ms);
+               exit when Chunk = 0;
+               if Chunk > Want then
+                  Chunk := Want;
+               end if;
+               for I in 0 .. Chunk - 1 loop
+                  pragma Loop_Invariant (Got + I < Protocol.RTU.Max_ADU_Size);
+                  Buf (Got + I) := Part (I);
+               end loop;
+               Got := Got + Chunk;
+            end;
+            Exp_Len := Expected_RTU_Response_Length (Buf, Got);
+            exit when Exp_Len > 0 and then Got >= Exp_Len;
+         end loop;
+         Received := Got;
+      end Receive_RTU_Frame;
+
+      procedure Receive_ASCII_Frame
+        (Buf      : out Protocol.ASCII.Frame_Buffer;
+         Received : out Natural)
+        with Post => Received <= Protocol.ASCII.Max_Frame_Size
+      is
+         Got     : Natural := 0;
+         Chunk   : Natural;
+         Now     : Interfaces.Unsigned_32;
+         Elapsed : Interfaces.Unsigned_32;
+         Rem_Ms  : Natural;
+         Want    : Natural;
+      begin
+         Buf := [others => 0];
+         while Got < Protocol.ASCII.Max_Frame_Size loop
+            Now := Get_Tick_Ms;
+            Elapsed := Now - Start_Time;
+            if Elapsed >= Interfaces.Unsigned_32 (Actual_Timeout) then
+               exit;
+            end if;
+            Rem_Ms := Actual_Timeout - Natural (Elapsed);
+            Want := Protocol.ASCII.Max_Frame_Size - Got;
+            declare
+               Part : Byte_Array (0 .. Want - 1);
+            begin
+               Chunk := Receive (Ctx.Transport, Part, Want, Rem_Ms);
+               exit when Chunk = 0;
+               if Chunk > Want then
+                  Chunk := Want;
+               end if;
+               for I in 0 .. Chunk - 1 loop
+                  pragma Loop_Invariant (Got + I < Protocol.ASCII.Max_Frame_Size);
+                  Buf (Got + I) := Part (I);
+               end loop;
+               Got := Got + Chunk;
+            end;
+            exit when Has_ASCII_CRLF (Buf, Got);
+         end loop;
+         Received := Got;
+      end Receive_ASCII_Frame;
    begin
       Response := [others => 0];
       Resp_Len := 0;
+      Start_Time := Get_Tick_Ms;
 
       case Ctx.Config.Mode is
          when RTU =>
             declare
-               ADU : Protocol.RTU.ADU_Buffer;
-               ADU_Len : Natural;
-               Recv_Buf : Protocol.RTU.ADU_Buffer;
+               ADU        : Protocol.RTU.ADU_Buffer;
+               ADU_Len    : Natural;
+               Recv_Buf   : Protocol.RTU.ADU_Buffer;
                Recv_Slave : Unit_Id;
             begin
                --  Build RTU frame
@@ -104,10 +254,8 @@ package body Ada_Modbus.Master is
                   return Success;
                end if;
 
-               --  Receive response
-               --  For RTU, we need to receive until silence (inter-frame gap)
-               --  Simplified: receive with timeout and verify CRC
-               Bytes_Received := Receive (Ctx.Transport, Recv_Buf, Protocol.RTU.Max_ADU_Size, Actual_Timeout);
+               --  Accumulate response frame across fragmented serial/RTOS reads
+               Receive_RTU_Frame (Recv_Buf, Bytes_Received);
 
                if Bytes_Received = 0 then
                   return Timeout;
@@ -118,11 +266,13 @@ package body Ada_Modbus.Master is
                  (Recv_Buf, Bytes_Received, Recv_Slave, Response, Resp_Len, Result);
 
                if Result /= Success then
+                  Resp_Len := 0;
                   return Result;
                end if;
 
                --  Verify slave address matches
                if Recv_Slave /= Slave then
+                  Resp_Len := 0;
                   return Invalid_Response;
                end if;
 
@@ -131,11 +281,15 @@ package body Ada_Modbus.Master is
 
          when ASCII =>
             declare
-               Frame : Protocol.ASCII.Frame_Buffer;
-               Frame_Len : Natural;
-               Recv_Buf : Protocol.ASCII.Frame_Buffer;
+               Frame      : Protocol.ASCII.Frame_Buffer;
+               Frame_Len  : Natural;
+               Recv_Buf   : Protocol.ASCII.Frame_Buffer;
                Recv_Slave : Unit_Id;
             begin
+               if 1 + 2 * (1 + Req_Length) + 4 > Protocol.ASCII.Max_Frame_Size then
+                  return Invalid_Request;
+               end if;
+
                --  Build ASCII frame
                Protocol.ASCII.Build_Frame (Frame, Frame_Len, Slave, Request, Req_Length);
 
@@ -150,8 +304,8 @@ package body Ada_Modbus.Master is
                   return Success;
                end if;
 
-               --  Receive response (until CRLF)
-               Bytes_Received := Receive (Ctx.Transport, Recv_Buf, Protocol.ASCII.Max_Frame_Size, Actual_Timeout);
+               --  Accumulate ASCII frame until CRLF across fragmented reads
+               Receive_ASCII_Frame (Recv_Buf, Bytes_Received);
 
                if Bytes_Received = 0 then
                   return Timeout;
@@ -162,11 +316,13 @@ package body Ada_Modbus.Master is
                  (Recv_Buf, Bytes_Received, Recv_Slave, Response, Resp_Len, Result);
 
                if Result /= Success then
+                  Resp_Len := 0;
                   return Result;
                end if;
 
                --  Verify slave address matches
                if Recv_Slave /= Slave then
+                  Resp_Len := 0;
                   return Invalid_Response;
                end if;
 
@@ -175,11 +331,11 @@ package body Ada_Modbus.Master is
 
          when TCP =>
             declare
-               ADU : Protocol.TCP.ADU_Buffer;
-               ADU_Len : Natural;
-               Recv_Buf : Protocol.TCP.ADU_Buffer;
+               ADU        : Protocol.TCP.ADU_Buffer;
+               ADU_Len    : Natural;
+               Recv_Buf   : Protocol.TCP.ADU_Buffer;
                Recv_Trans : Protocol.TCP.Transaction_Id;
-               Recv_Unit : Unit_Id;
+               Recv_Unit  : Unit_Id;
             begin
                --  Increment transaction ID
                Ctx.Transaction_Id := Ctx.Transaction_Id + 1;
@@ -230,6 +386,7 @@ package body Ada_Modbus.Master is
                      end if;
 
                      for I in 0 .. Remaining - 1 loop
+                        pragma Loop_Invariant (7 + I < Expected_Len);
                         Recv_Buf (7 + I) := More_Buf (I);
                      end loop;
                      Bytes_Received := Expected_Len;
@@ -241,16 +398,19 @@ package body Ada_Modbus.Master is
                  (Recv_Buf, Bytes_Received, Recv_Trans, Recv_Unit, Response, Resp_Len, Result);
 
                if Result /= Success then
+                  Resp_Len := 0;
                   return Result;
                end if;
 
                --  Verify transaction ID matches
                if Recv_Trans /= Ctx.Transaction_Id then
+                  Resp_Len := 0;
                   return Invalid_Response;
                end if;
 
                --  Accept matching unit ID (note: some TCP gateways echo Unit ID 0 or 255)
                if Recv_Unit /= Slave and then Recv_Unit /= 0 and then Recv_Unit /= 255 then
+                  Resp_Len := 0;
                   return Invalid_Response;
                end if;
 
@@ -493,13 +653,13 @@ package body Ada_Modbus.Master is
       Value      : Coil_Value;
       Timeout_Ms : Natural := 0) return Status
    is
-      Request  : Protocol.PDU_Buffer;
-      Req_Len  : Natural;
-      Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Request   : Protocol.PDU_Buffer;
+      Req_Len   : Natural;
+      Response  : Protocol.PDU_Buffer;
+      Resp_Len  : Natural;
       Resp_Addr : Register_Address;
-      Resp_Val : Register_Value;
-      Result   : Status;
+      Resp_Val  : Register_Value;
+      Result    : Status;
    begin
       Protocol.Encode_Write_Single_Coil_Request (Request, Req_Len, Address, Value);
 
@@ -540,13 +700,13 @@ package body Ada_Modbus.Master is
       Value      : Register_Value;
       Timeout_Ms : Natural := 0) return Status
    is
-      Request  : Protocol.PDU_Buffer;
-      Req_Len  : Natural;
-      Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Request   : Protocol.PDU_Buffer;
+      Req_Len   : Natural;
+      Response  : Protocol.PDU_Buffer;
+      Resp_Len  : Natural;
       Resp_Addr : Register_Address;
-      Resp_Val : Register_Value;
-      Result   : Status;
+      Resp_Val  : Register_Value;
+      Result    : Status;
    begin
       Protocol.Encode_Write_Single_Register_Request (Request, Req_Len, Address, Value);
 
@@ -586,13 +746,13 @@ package body Ada_Modbus.Master is
       Values        : Coil_Array;
       Timeout_Ms    : Natural := 0) return Status
    is
-      Request  : Protocol.PDU_Buffer;
-      Req_Len  : Natural;
-      Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Request   : Protocol.PDU_Buffer;
+      Req_Len   : Natural;
+      Response  : Protocol.PDU_Buffer;
+      Resp_Len  : Natural;
       Resp_Addr : Register_Address;
-      Resp_Qty : Natural;
-      Result   : Status;
+      Resp_Qty  : Natural;
+      Result    : Status;
    begin
       if Values'Length not in 1 .. 1968 then
          return Invalid_Request;
@@ -636,13 +796,13 @@ package body Ada_Modbus.Master is
       Values        : Register_Array;
       Timeout_Ms    : Natural := 0) return Status
    is
-      Request  : Protocol.PDU_Buffer;
-      Req_Len  : Natural;
-      Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Request   : Protocol.PDU_Buffer;
+      Req_Len   : Natural;
+      Response  : Protocol.PDU_Buffer;
+      Resp_Len  : Natural;
       Resp_Addr : Register_Address;
-      Resp_Qty : Natural;
-      Result   : Status;
+      Resp_Qty  : Natural;
+      Result    : Status;
    begin
       if Values'Length not in 1 .. 123 then
          return Invalid_Request;
@@ -838,14 +998,14 @@ package body Ada_Modbus.Master is
       Or_Mask    : Register_Value;
       Timeout_Ms : Natural := 0) return Status
    is
-      Request  : Protocol.PDU_Buffer;
-      Req_Len  : Natural;
-      Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Request   : Protocol.PDU_Buffer;
+      Req_Len   : Natural;
+      Response  : Protocol.PDU_Buffer;
+      Resp_Len  : Natural;
       Resp_Addr : Register_Address;
-      Resp_And : Register_Value;
-      Resp_Or : Register_Value;
-      Result   : Status;
+      Resp_And  : Register_Value;
+      Resp_Or   : Register_Value;
+      Result    : Status;
    begin
       Protocol.Encode_Mask_Write_Register_Request
         (Request, Req_Len, Address, And_Mask, Or_Mask);

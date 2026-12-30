@@ -4,6 +4,7 @@
 
 with Ada.Command_Line;
 with Ada.Text_IO;                       use Ada.Text_IO;
+with Interfaces;
 
 with Ada_Modbus;                        use Ada_Modbus;
 with Ada_Modbus.Protocol;               use Ada_Modbus.Protocol;
@@ -523,6 +524,75 @@ procedure Test_TLS_Embedded is
       begin
          Feed_Wire (Conn, Dummy, Cons);
          Report ("Feed_Wire in Disconnected state consumes 0", Cons = 0);
+      end;
+
+      --  7. Deterministic wire fuzzing against fresh Client and Server sessions
+      declare
+         use type Interfaces.Unsigned_64;
+         Seed  : Interfaces.Unsigned_64 := 16#D1B5_4A32_D192_ED03#;
+         function Next_Byte return Byte is
+         begin
+            Seed := Seed xor Interfaces.Shift_Left (Seed, 13);
+            Seed := Seed xor Interfaces.Shift_Right (Seed, 7);
+            Seed := Seed xor Interfaces.Shift_Left (Seed, 17);
+            return Byte (Seed and 16#FF#);
+         end Next_Byte;
+
+         All_OK : Boolean := True;
+      begin
+         for I in 1 .. 500 loop
+            declare
+               C_Conn : TLS_Connection;
+               S_Conn : TLS_Connection;
+               C_Cfg  : Client_Config;
+               S_Cfg  : Server_Config;
+               Res    : Status;
+               Act    : Action;
+               Cons   : Natural;
+               Len    : constant Natural := 1 + (I * 37) mod 160;
+               Noise  : Byte_Array (0 .. Len - 1);
+            begin
+               for J in Noise'Range loop
+                  Noise (J) := Next_Byte;
+               end loop;
+               if I mod 2 = 0 and then Noise'Length >= 5 then
+                  --  TLS record header shape (Handshake/AppData, TLS 1.2 legacy version)
+                  Noise (0) := (if I mod 4 = 0 then 22 else 23);
+                  Noise (1) := 16#03#;
+                  Noise (2) := 16#03#;
+               end if;
+
+               C_Cfg.Rng    := Test_RNG'Access;
+               C_Cfg.Verify := SPARKTLS.Verify_None;
+               S_Cfg.Rng    := Test_RNG'Access;
+               S_Cfg.Identity :=
+                 (Enabled      => True,
+                  Leaf_DER     => Test_PKI.Server_Cert_DER'Unrestricted_Access,
+                  Interm_DER   => null,
+                  Ed25519_Seed => Test_PKI.Server_Key_Seed);
+
+               Init_Client (C_Conn, C_Cfg, Res);
+               if Res = Success then
+                  Feed_Wire (C_Conn, Noise, Cons);
+                  Advance_Client (C_Conn, Act);
+                  if Cons > Noise'Length then
+                     All_OK := False;
+                  end if;
+               end if;
+               Drop (C_Conn);
+
+               Init_Server (S_Conn, S_Cfg, Res);
+               if Res = Success then
+                  Feed_Wire (S_Conn, Noise, Cons);
+                  Advance_Server (S_Conn, Act);
+                  if Cons > Noise'Length then
+                     All_OK := False;
+                  end if;
+               end if;
+               Drop (S_Conn);
+            end;
+         end loop;
+         Report ("Deterministic wire fuzz (500 client + 500 server)", All_OK);
       end;
    end Test_Negative_Cases;
 

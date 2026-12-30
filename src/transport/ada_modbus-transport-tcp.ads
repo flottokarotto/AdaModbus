@@ -40,11 +40,18 @@ package Ada_Modbus.Transport.TCP is
    --  Server functions --
    -----------------------
 
-   --  Start listening for connections
+   --  Start listening for connections on all IPv4 interfaces (0.0.0.0)
    procedure Listen
      (Conn   : in out TCP_Connection;
       Port   : Natural := 502;
       Result : out Status);
+
+   --  Start listening on a specific IPv4 or IPv6 address (e.g. "::", "::1", "[::1]")
+   procedure Listen
+     (Conn         : in out TCP_Connection;
+      Bind_Address : String;
+      Port         : Natural := 502;
+      Result       : out Status);
 
    --  Accept incoming connection (blocking)
    procedure Accept_Connection

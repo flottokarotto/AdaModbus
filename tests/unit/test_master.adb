@@ -23,6 +23,7 @@ package body Test_Master is
    Mock_Time          : Unsigned_32 := 0;
    Mock_Send_Fail     : Boolean := False;
    Mock_Recv_Timeout  : Boolean := False;
+   Mock_Max_Chunk     : Natural := Natural'Last;
 
    --  Mock transport context (not used, state is global for simplicity)
    type Mock_Context is null record;
@@ -57,7 +58,9 @@ package body Test_Master is
       if Mock_Recv_Timeout then
          return 0;
       end if;
-      Bytes_To_Copy := Natural'Min (Max_Length, Mock_Recv_Length - Mock_Recv_Pos);
+      Bytes_To_Copy := Natural'Min
+        (Natural'Min (Max_Length, Mock_Max_Chunk),
+         Mock_Recv_Length - Mock_Recv_Pos);
       for I in 0 .. Bytes_To_Copy - 1 loop
          Buffer (Buffer'First + I) := Mock_Recv_Buffer (Mock_Recv_Pos + I);
       end loop;
@@ -81,6 +84,7 @@ package body Test_Master is
       Mock_Time := 0;
       Mock_Send_Fail := False;
       Mock_Recv_Timeout := False;
+      Mock_Max_Chunk := Natural'Last;
    end Reset_Mocks;
 
    --  Instantiate Master with mock transport
@@ -848,6 +852,150 @@ package body Test_Master is
       Assert (Result = Timeout, "ASCII timeout should return Timeout");
    end Test_ASCII_Timeout;
 
+   --  Test: Fragmented RTU Read Holding Registers (2-byte chunks)
+   procedure Test_Fragmented_RTU_Read (T : in Out Test_Case'Class);
+   procedure Test_Fragmented_RTU_Read (T : in Out Test_Case'Class) is
+      pragma Unreferenced (T);
+      Ctx      : Mock_Master.Master_Context;
+      Config   : Mock_Master.Master_Config;
+      Values   : Register_Array (0 .. 1);
+      Result   : Status;
+      Resp_PDU : Protocol.PDU_Buffer := [others => 0];
+      Resp_ADU : Protocol.RTU.ADU_Buffer;
+      Resp_Len : Natural;
+   begin
+      Reset_Mocks;
+      Mock_Max_Chunk := 2;
+
+      Config.Mode := Mock_Master.RTU;
+      Mock_Master.Initialize (Ctx, Config, Test_Transport);
+
+      Resp_PDU (0) := 16#03#;
+      Resp_PDU (1) := 4;
+      Resp_PDU (2) := 16#12#;
+      Resp_PDU (3) := 16#34#;
+      Resp_PDU (4) := 16#56#;
+      Resp_PDU (5) := 16#78#;
+      Protocol.RTU.Build_Frame (Resp_ADU, Resp_Len, Slave => 1, PDU => Resp_PDU, PDU_Length => 6);
+      for I in 0 .. Resp_Len - 1 loop
+         Mock_Recv_Buffer (I) := Resp_ADU (I);
+      end loop;
+      Mock_Recv_Length := Resp_Len;
+
+      Result := Mock_Master.Read_Holding_Registers
+        (Ctx, Slave => 1, Start_Address => 0, Quantity => 2, Values => Values);
+
+      Assert (Result = Success, "Fragmented RTU FC03 should succeed, got " & Result'Image);
+      Assert (Values (0) = 16#1234#, "First reg should be 0x1234");
+      Assert (Values (1) = 16#5678#, "Second reg should be 0x5678");
+   end Test_Fragmented_RTU_Read;
+
+   --  Test: Fragmented RTU Write Single Register (2-byte chunks)
+   procedure Test_Fragmented_RTU_Write (T : in Out Test_Case'Class);
+   procedure Test_Fragmented_RTU_Write (T : in Out Test_Case'Class) is
+      pragma Unreferenced (T);
+      Ctx      : Mock_Master.Master_Context;
+      Config   : Mock_Master.Master_Config;
+      Result   : Status;
+      Resp_PDU : Protocol.PDU_Buffer := [others => 0];
+      Resp_ADU : Protocol.RTU.ADU_Buffer;
+      Resp_Len : Natural;
+   begin
+      Reset_Mocks;
+      Mock_Max_Chunk := 2;
+
+      Config.Mode := Mock_Master.RTU;
+      Mock_Master.Initialize (Ctx, Config, Test_Transport);
+
+      Resp_PDU (0) := 16#06#;
+      Resp_PDU (1) := 16#00#;
+      Resp_PDU (2) := 16#10#;
+      Resp_PDU (3) := 16#AB#;
+      Resp_PDU (4) := 16#CD#;
+      Protocol.RTU.Build_Frame (Resp_ADU, Resp_Len, Slave => 1, PDU => Resp_PDU, PDU_Length => 5);
+      for I in 0 .. Resp_Len - 1 loop
+         Mock_Recv_Buffer (I) := Resp_ADU (I);
+      end loop;
+      Mock_Recv_Length := Resp_Len;
+
+      Result := Mock_Master.Write_Single_Register
+        (Ctx, Slave => 1, Address => 16#0010#, Value => 16#ABCD#);
+
+      Assert (Result = Success, "Fragmented RTU FC06 should succeed, got " & Result'Image);
+   end Test_Fragmented_RTU_Write;
+
+   --  Test: Fragmented RTU Exception Response (2-byte chunks, 5 bytes total)
+   procedure Test_Fragmented_RTU_Exception (T : in Out Test_Case'Class);
+   procedure Test_Fragmented_RTU_Exception (T : in Out Test_Case'Class) is
+      pragma Unreferenced (T);
+      Ctx      : Mock_Master.Master_Context;
+      Config   : Mock_Master.Master_Config;
+      Values   : Register_Array (0 .. 0);
+      Result   : Status;
+      Resp_PDU : Protocol.PDU_Buffer := [others => 0];
+      Resp_ADU : Protocol.RTU.ADU_Buffer;
+      Resp_Len : Natural;
+   begin
+      Reset_Mocks;
+      Mock_Max_Chunk := 2;
+
+      Config.Mode := Mock_Master.RTU;
+      Mock_Master.Initialize (Ctx, Config, Test_Transport);
+
+      Resp_PDU (0) := 16#83#;
+      Resp_PDU (1) := 16#02#;
+      Protocol.RTU.Build_Frame (Resp_ADU, Resp_Len, Slave => 1, PDU => Resp_PDU, PDU_Length => 2);
+      for I in 0 .. Resp_Len - 1 loop
+         Mock_Recv_Buffer (I) := Resp_ADU (I);
+      end loop;
+      Mock_Recv_Length := Resp_Len;
+
+      Result := Mock_Master.Read_Holding_Registers
+        (Ctx, Slave => 1, Start_Address => 0, Quantity => 1, Values => Values);
+
+      Assert (Result = Exception_Illegal_Address,
+              "Fragmented RTU exception should return Illegal_Address, got " & Result'Image);
+   end Test_Fragmented_RTU_Exception;
+
+   --  Test: Fragmented ASCII Read Holding Registers (3-byte chunks until CRLF)
+   procedure Test_Fragmented_ASCII_Read (T : in Out Test_Case'Class);
+   procedure Test_Fragmented_ASCII_Read (T : in Out Test_Case'Class) is
+      pragma Unreferenced (T);
+      Ctx        : Mock_Master.Master_Context;
+      Config     : Mock_Master.Master_Config;
+      Values     : Register_Array (0 .. 1);
+      Result     : Status;
+      Resp_PDU   : Protocol.PDU_Buffer := [others => 0];
+      Resp_Frame : Protocol.ASCII.Frame_Buffer;
+      Resp_Len   : Natural;
+   begin
+      Reset_Mocks;
+      Mock_Max_Chunk := 3;
+
+      Config.Mode := Mock_Master.ASCII;
+      Mock_Master.Initialize (Ctx, Config, Test_Transport);
+
+      Resp_PDU (0) := 16#03#;
+      Resp_PDU (1) := 4;
+      Resp_PDU (2) := 16#CA#;
+      Resp_PDU (3) := 16#FE#;
+      Resp_PDU (4) := 16#BA#;
+      Resp_PDU (5) := 16#BE#;
+      Protocol.ASCII.Build_Frame
+        (Resp_Frame, Resp_Len, Slave => 1, PDU => Resp_PDU, PDU_Length => 6);
+      for I in 0 .. Resp_Len - 1 loop
+         Mock_Recv_Buffer (I) := Resp_Frame (I);
+      end loop;
+      Mock_Recv_Length := Resp_Len;
+
+      Result := Mock_Master.Read_Holding_Registers
+        (Ctx, Slave => 1, Start_Address => 0, Quantity => 2, Values => Values);
+
+      Assert (Result = Success, "Fragmented ASCII FC03 should succeed, got " & Result'Image);
+      Assert (Values (0) = 16#CAFE#, "First reg should be 0xCAFE");
+      Assert (Values (1) = 16#BABE#, "Second reg should be 0xBABE");
+   end Test_Fragmented_ASCII_Read;
+
    overriding procedure Register_Tests (T : in Out Master_Test_Case) is
    begin
       Registration.Register_Routine (T, Test_Initialize'Access, "Initialize Master");
@@ -873,6 +1021,10 @@ package body Test_Master is
       Registration.Register_Routine (T, Test_ASCII_Broadcast'Access, "ASCII Broadcast");
       Registration.Register_Routine (T, Test_ASCII_Send_Failure'Access, "ASCII Send Failure");
       Registration.Register_Routine (T, Test_ASCII_Timeout'Access, "ASCII Timeout");
+      Registration.Register_Routine (T, Test_Fragmented_RTU_Read'Access, "Fragmented RTU FC03");
+      Registration.Register_Routine (T, Test_Fragmented_RTU_Write'Access, "Fragmented RTU FC06");
+      Registration.Register_Routine (T, Test_Fragmented_RTU_Exception'Access, "Fragmented RTU Exception");
+      Registration.Register_Routine (T, Test_Fragmented_ASCII_Read'Access, "Fragmented ASCII FC03");
    end Register_Tests;
 
    function Suite return AUnit.Test_Suites.Access_Test_Suite is

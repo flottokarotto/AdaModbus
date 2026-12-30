@@ -25,7 +25,7 @@ project Adamodbus_TLS is
    Build_Mode : Build_Mode_Type := external ("ADAMODBUS_BUILD_MODE", "debug");
 
    package Compiler is
-      Common_Switches := ("-gnat2022", "-gnatwa", "-gnatw.X");
+      Common_Switches := ("-gnat2022", "-gnatwa", "-gnatw.X", "-gnatyaAbCdefhiIklnOprtx");
 
       case Build_Mode is
          when "debug" =>

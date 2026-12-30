@@ -25,6 +25,7 @@ with Test_Record_IO;
 with Test_Scaling;
 with Test_Slave_Generic;
 with Test_Energy;
+with Test_Serial;
 
 procedure Test_Runner is
 
@@ -69,6 +70,9 @@ procedure Test_Runner is
 
       --  Energy modules tests
       S.Add_Test (Test_Energy.Suite);
+
+      --  Serial transport tests
+      S.Add_Test (Test_Serial.Suite);
 
       return S;
    end Suite;

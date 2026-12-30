@@ -41,7 +41,12 @@ is
       Slave        : Unit_Id;
       PDU          : PDU_Buffer;
       PDU_Length   : PDU_Data_Length)
-     with Pre => 1 + 2 * (1 + PDU_Length) + 4 <= Max_Frame_Size;
+     with Pre  => 1 + 2 * (1 + PDU_Length) + 4 <= Max_Frame_Size,
+          Post => Frame_Length = 1 + 2 * (1 + PDU_Length) + 4
+                  and then Frame_Length <= Max_Frame_Size
+                  and then Frame (0) = Frame_Start
+                  and then Frame (Frame_Length - 2) = Frame_CR
+                  and then Frame (Frame_Length - 1) = Frame_LF;
 
    --  Parse ASCII frame, extract PDU
    --  Verifies LRC and extracts slave address and PDU
@@ -51,7 +56,11 @@ is
       Slave        : out Unit_Id;
       PDU          : out PDU_Buffer;
       PDU_Length   : out Natural;
-      Result       : out Status);
+      Result       : out Status)
+     with Post => (if Result = Success
+                   then Frame_Length >= 9
+                        and then PDU_Length <= Max_PDU_Size
+                   else PDU_Length = 0);
 
    --  Convert byte to two hex ASCII characters
    procedure Byte_To_Hex (Value : Byte; High, Low : out Byte);

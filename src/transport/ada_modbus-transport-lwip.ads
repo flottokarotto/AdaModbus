@@ -49,7 +49,7 @@ package Ada_Modbus.Transport.LwIP is
 
    --  Bind and listen on port
    procedure Listen
-     (Conn   : in Out TCP_Connection;
+     (Conn   : in out TCP_Connection;
       Port   : Unsigned_16;
       Result : out Status);
 
@@ -65,12 +65,12 @@ package Ada_Modbus.Transport.LwIP is
 
    --  Send data (for use with Master generic)
    function Send
-     (Conn : in Out TCP_Connection;
+     (Conn : in out TCP_Connection;
       Data : Byte_Array) return Natural;
 
    --  Receive data with timeout (for use with Master generic)
    function Receive
-     (Conn       : in Out TCP_Connection;
+     (Conn       : in out TCP_Connection;
       Buffer     : out Byte_Array;
       Max_Length : Natural;
       Timeout_Ms : Natural) return Natural;

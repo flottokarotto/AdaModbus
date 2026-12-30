@@ -37,10 +37,17 @@ jobs:
           alr toolchain --select gnat_native^15 gprbuild
           alr build -- -XADAMODBUS_BUILD_MODE=release
           alr build
+          alr exec -- gprbuild -P adamodbus_embedded.gpr -XADAMODBUS_BUILD_MODE=release
+          alr exec -- gprbuild -P adamodbus_embedded.gpr -XADAMODBUS_BUILD_MODE=debug
           alr exec -- gprbuild -P tests/aunit_tests.gpr -XAUNIT_RUNTIME=full -XCOVERAGE=enabled
           ./bin/test_runner
           alr exec -- gprbuild -P tests/c_api/c_api_tests.gpr
           ./bin/test_c_api
+          alr exec -- gprbuild -P tests/fuzz/fuzz_tests.gpr
+          ./bin/fuzz_runner
+          TMP_LWIP=$(mktemp -d)
+          alr exec -- bash -c 'cd "$1" && gcc -c -gnat2022 -gnatwa -gnatw.X -gnatyaAbCdefhiIklnOprtx -I"$2/src/core" -I"$2/src/transport" "$2/src/transport/ada_modbus-transport-lwip.adb"' _ "$TMP_LWIP" "$PWD"
+          rm -rf "$TMP_LWIP"
 
       - name: Coverage
         run: |
@@ -180,13 +187,25 @@ jobs:
           alr --force with gnatprove
           alr exec -- gnatprove -P adamodbus.gpr --mode=prove --level=1 -j0 \
             --report=statistics --output=oneline 2>&1 | tee spark.txt
-          echo "=== obj/gnatprove/gnatprove.out ==="
-          cat obj/gnatprove/gnatprove.out
-          grep -q '^Total ' obj/gnatprove/gnatprove.out || { echo "ERROR: Missing Total summary in gnatprove.out"; exit 1; }
-          UNPROVEN=$(awk '/^Total /{ if ($NF == ".") print 0; else if ($NF ~ /\)$/) print $(NF-1); else print $NF }' obj/gnatprove/gnatprove.out)
-          echo "Unproved checks: $UNPROVEN"
-          [[ "$UNPROVEN" =~ ^[0-9]+$ ]] || { echo "ERROR: Unexpected Unproved value: $UNPROVEN"; exit 1; }
-          [ "$UNPROVEN" -eq 0 ] || exit 1
+          check_spark_summary() {
+            local file="$1"
+            echo "=== ${file} ==="
+            cat "$file"
+            grep -q '^Total ' "$file" || { echo "ERROR: Missing Total summary in ${file}"; exit 1; }
+            local unproven
+            unproven=$(awk '/^Total /{ if ($NF == ".") print 0; else if ($NF ~ /\)$/) print $(NF-1); else print $NF }' "$file")
+            echo "Unproved checks (${file}): ${unproven}"
+            [[ "$unproven" =~ ^[0-9]+$ ]] || { echo "ERROR: Unexpected Unproved value: ${unproven}"; exit 1; }
+            [ "$unproven" -eq 0 ] || exit 1
+          }
+
+          check_spark_summary obj/gnatprove/gnatprove.out
+
+          alr exec -- gnatprove -P tls_embedded/adamodbus_tls_embedded.gpr \
+            -XTLS_ARCH=host -XADAMODBUS_ARCH=host --mode=prove --level=1 -j0 \
+            --report=statistics --output=oneline -u ada_modbus-transport-tls_embedded.adb \
+            2>&1 | tee spark_tls_embedded.txt
+          check_spark_summary tls_embedded/obj/host/disabled_aes_enabled_size/gnatprove/gnatprove.out
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -194,7 +213,36 @@ jobs:
           name: spark-results
           path: |
             spark.txt
+            spark_tls_embedded.txt
             obj/gnatprove/gnatprove.out
+            tls_embedded/obj/host/disabled_aes_enabled_size/gnatprove/gnatprove.out
+
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Alire
+        uses: alire-project/setup-alire@v3
+        with:
+          version: ${{ env.ALIRE_VERSION }}
+          toolchain: gnat_native^15
+          cache: true
+
+      - name: Build and test (Windows)
+        run: |
+          alr toolchain --select gnat_native^15 gprbuild
+          alr build -- -XADAMODBUS_BUILD_MODE=release
+          alr build
+          alr exec -- gprbuild -P tests/aunit_tests.gpr -XAUNIT_RUNTIME=full
+          ./bin/test_runner.exe
+          alr exec -- gprbuild -P tests/c_api/c_api_tests.gpr
+          ./bin/test_c_api.exe
+          alr exec -- gprbuild -P tests/fuzz/fuzz_tests.gpr
+          ./bin/fuzz_runner.exe
 
   build-embedded:
     runs-on: ubuntu-latest

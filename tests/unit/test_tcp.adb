@@ -7,6 +7,7 @@ with AUnit.Test_Cases; use AUnit.Test_Cases;
 with Ada_Modbus; use Ada_Modbus;
 with Ada_Modbus.Protocol; use Ada_Modbus.Protocol;
 with Ada_Modbus.Protocol.TCP; use Ada_Modbus.Protocol.TCP;
+with Ada_Modbus.Transport.TCP;
 
 package body Test_TCP is
 
@@ -294,6 +295,81 @@ package body Test_TCP is
       end loop;
    end Test_Round_Trip;
 
+   --  Test: IPv6 loopback Listen / Connect / Send_Frame / Receive_Frame (incl. [::1])
+   procedure Test_IPv6_Loopback (T : in Out Test_Case'Class);
+   procedure Test_IPv6_Loopback (T : in Out Test_Case'Class) is
+      pragma Unreferenced (T);
+      package T_TCP renames Ada_Modbus.Transport.TCP;
+
+      procedure Run_Once (Connect_Host : String) is
+         Server : T_TCP.TCP_Connection;
+         Client : T_TCP.TCP_Connection;
+         Res    : Status;
+         Frame  : constant Byte_Array (0 .. 11) :=
+           [0, 1, 0, 0, 0, 6, 1, 3, 0, 0, 0, 2];
+
+         task Server_Task is
+            entry Start;
+            entry Done (OK : out Boolean);
+         end Server_Task;
+
+         task body Server_Task is
+            Peer   : T_TCP.TCP_Connection;
+            Buf    : Byte_Array (0 .. 259);
+            Len    : Natural := 0;
+            S_Res  : Status;
+            Passed : Boolean := False;
+         begin
+            accept Start;
+            T_TCP.Accept_Connection (Server, Peer, S_Res);
+            if S_Res = Success then
+               T_TCP.Receive_Frame (Peer, Buf, Len, 2000, S_Res);
+               if S_Res = Success and then Len = Frame'Length then
+                  T_TCP.Send_Frame (Peer, Buf (0 .. Len - 1), S_Res);
+                  Passed := (S_Res = Success);
+               end if;
+               T_TCP.Disconnect (Peer);
+            end if;
+            accept Done (OK : out Boolean) do
+               OK := Passed;
+            end Done;
+         end Server_Task;
+
+         Server_OK : Boolean := False;
+         Recv      : Byte_Array (0 .. 259);
+         Recv_Len  : Natural := 0;
+      begin
+         T_TCP.Listen (Server, "::1", 19503, Res);
+         if Res /= Success then
+            --  Gracefully skip on hosts without IPv6 loopback
+            Server_Task.Start;
+            Server_Task.Done (Server_OK);
+            return;
+         end if;
+
+         Server_Task.Start;
+         T_TCP.Connect (Client, Connect_Host, 19503, 2.0, Res);
+         Assert (Res = Success, "IPv6 connect to " & Connect_Host & " failed");
+
+         if Res = Success then
+            T_TCP.Send_Frame (Client, Frame, Res);
+            Assert (Res = Success, "IPv6 Send_Frame failed");
+            T_TCP.Receive_Frame (Client, Recv, Recv_Len, 2000, Res);
+            Assert (Res = Success and then Recv_Len = Frame'Length,
+                    "IPv6 Receive_Frame failed");
+            Assert (Recv (0 .. Recv_Len - 1) = Frame, "IPv6 frame mismatch");
+         end if;
+
+         Server_Task.Done (Server_OK);
+         Assert (Server_OK, "IPv6 server echo failed");
+         T_TCP.Disconnect (Client);
+         T_TCP.Close_Server (Server);
+      end Run_Once;
+   begin
+      Run_Once ("::1");
+      Run_Once ("[::1]");
+   end Test_IPv6_Loopback;
+
    overriding procedure Register_Tests (T : in Out TCP_Test_Case) is
    begin
       Registration.Register_Routine (T, Test_Build_Frame'Access, "Build TCP frame");
@@ -308,6 +384,7 @@ package body Test_TCP is
       Registration.Register_Routine (T, Test_Length_Field_Too_Large'Access, "Length field too large");
       Registration.Register_Routine (T, Test_Length_Mismatch'Access, "Length mismatch");
       Registration.Register_Routine (T, Test_Invalid_Unit_Id'Access, "Invalid Unit ID");
+      Registration.Register_Routine (T, Test_IPv6_Loopback'Access, "IPv6 loopback (::1 and [::1])");
    end Register_Tests;
 
    function Suite return AUnit.Test_Suites.Access_Test_Suite is

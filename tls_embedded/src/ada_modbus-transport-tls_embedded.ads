@@ -14,7 +14,9 @@ with SPARKTLS.Server;
 with SPARKTLS.Session;
 with SPARKTLS.X509;
 
-package Ada_Modbus.Transport.TLS_Embedded is
+package Ada_Modbus.Transport.TLS_Embedded
+  with SPARK_Mode => On
+is
 
    Default_TLS_Port : constant := 802;  --  Modbus/TCP Security port
    Default_ALPN     : constant String := "modbus";
@@ -68,7 +70,11 @@ package Ada_Modbus.Transport.TLS_Embedded is
    procedure Add_Root_Cert
      (Store    : in out Trust_Store;
       Root_DER : Byte_Array;
-      OK       : out Boolean);
+      OK       : out Boolean)
+     with Pre => Root_DER'Last < Natural'Last;
+
+   function Valid_Connection (Conn : TLS_Connection) return Boolean
+     with Ghost;
 
    --------------------------------------------------------------
    --  Role-Separated Lifecycle (Client links zero Server code) --
@@ -77,20 +83,26 @@ package Ada_Modbus.Transport.TLS_Embedded is
    procedure Init_Client
      (Conn   : out TLS_Connection;
       Config : Client_Config;
-      Result : out Status);
+      Result : out Status)
+     with Post => Valid_Connection (Conn);
 
    procedure Advance_Client
      (Conn : in out TLS_Connection;
-      Act  : out Action);
+      Act  : out Action)
+     with Pre  => Valid_Connection (Conn),
+          Post => Valid_Connection (Conn);
 
    procedure Init_Server
      (Conn   : out TLS_Connection;
       Config : Server_Config;
-      Result : out Status);
+      Result : out Status)
+     with Post => Valid_Connection (Conn);
 
    procedure Advance_Server
      (Conn : in out TLS_Connection;
-      Act  : out Action);
+      Act  : out Action)
+     with Pre  => Valid_Connection (Conn),
+          Post => Valid_Connection (Conn);
 
    ------------------------------------------
    --  Transport-Agnostic Wire Ciphertext  --
@@ -99,14 +111,18 @@ package Ada_Modbus.Transport.TLS_Embedded is
    procedure Feed_Wire
      (Conn     : in out TLS_Connection;
       Data     : Byte_Array;
-      Consumed : out Natural);
+      Consumed : out Natural)
+     with Pre  => Valid_Connection (Conn) and then Data'Last < Natural'Last,
+          Post => Valid_Connection (Conn) and then Consumed <= Data'Length;
 
    function Has_Wire_Output (Conn : TLS_Connection) return Boolean;
 
    procedure Drain_Wire
      (Conn   : in out TLS_Connection;
       Buffer : out Byte_Array;
-      Length : out Natural);
+      Length : out Natural)
+     with Pre  => Valid_Connection (Conn) and then Buffer'Last < Natural'Last,
+          Post => Valid_Connection (Conn) and then Length <= Buffer'Length;
 
    ------------------------
    --  Modbus Frame I/O  --
@@ -115,7 +131,9 @@ package Ada_Modbus.Transport.TLS_Embedded is
    procedure Send_Frame
      (Conn   : in out TLS_Connection;
       Frame  : Byte_Array;
-      Result : out Status);
+      Result : out Status)
+     with Pre  => Valid_Connection (Conn),
+          Post => Valid_Connection (Conn);
 
    function Has_Frame (Conn : TLS_Connection) return Boolean;
 
@@ -123,15 +141,20 @@ package Ada_Modbus.Transport.TLS_Embedded is
      (Conn   : in out TLS_Connection;
       Frame  : out Byte_Array;
       Length : out Natural;
-      Result : out Status);
+      Result : out Status)
+     with Pre  => Valid_Connection (Conn) and then Frame'Last < Natural'Last,
+          Post => Valid_Connection (Conn) and then Length <= Frame'Length;
 
    ---------------------------
    --  Shutdown & Scrubbing --
    ---------------------------
 
-   procedure Close (Conn : in out TLS_Connection);
+   procedure Close (Conn : in out TLS_Connection)
+     with Pre  => Valid_Connection (Conn),
+          Post => Valid_Connection (Conn);
 
-   procedure Drop (Conn : in out TLS_Connection);
+   procedure Drop (Conn : in out TLS_Connection)
+     with Post => Valid_Connection (Conn);
 
    -------------------
    --  Diagnostics  --
@@ -159,5 +182,9 @@ private
       Tx_Len        : Natural range 0 .. Protocol.TCP.Max_ADU_Size := 0;
       Close_Pending : Boolean := False;
    end record;
+
+   function Valid_Connection (Conn : TLS_Connection) return Boolean is
+     (SPARKTLS.Session.Session_Invariant (Conn.Sess)
+      and then Conn.Tx_Off <= Conn.Tx_Len);
 
 end Ada_Modbus.Transport.TLS_Embedded;

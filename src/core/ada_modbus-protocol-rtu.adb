@@ -27,6 +27,7 @@ is
 
       --  Copy PDU
       for I in 0 .. PDU_Length - 1 loop
+         pragma Loop_Invariant (ADU (0) = Byte (Slave));
          ADU (1 + I) := PDU (I);
       end loop;
 

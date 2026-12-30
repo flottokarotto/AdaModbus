@@ -56,6 +56,9 @@ is
       --  Scale_Multipliers in 1E-10..1E10
       --  Max: 32768 * 1E10 = 3.2768E14 < Float'Last (3.4E38)
       pragma Assert (Float_Val >= -32768.0 and then Float_Val <= 32767.0);
+      pragma Assert
+        (Scale_Multipliers (SF) >= 1.0E-10
+         and then Scale_Multipliers (SF) <= 1.0E10);
       return Float_Val * Scale_Multipliers (SF);
    end Apply_Signed;
 
@@ -75,6 +78,9 @@ is
       Result : Float;
    begin
       --  Unsigned_32'Last * 1E10 = 4.29E19 < Float'Last (3.4E38)
+      pragma Assert
+        (Scale_Multipliers (SF) >= 1.0E-10
+         and then Scale_Multipliers (SF) <= 1.0E10);
       Result := Float (Val) * Scale_Multipliers (SF);
       return Result;
    end Apply_U32;

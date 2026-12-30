@@ -103,6 +103,7 @@ is
       for I in 0 .. PDU_Length - 1 loop
          pragma Loop_Invariant (Idx = 3 + 2 * I);
          pragma Loop_Invariant (Idx + 1 < Max_Frame_Size);
+         pragma Loop_Invariant (Frame (0) = Frame_Start);
          Byte_To_Hex (PDU (I), H, L);
          Frame (Idx) := H;
          Frame (Idx + 1) := L;

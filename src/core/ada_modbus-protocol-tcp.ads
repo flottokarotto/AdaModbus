@@ -47,7 +47,10 @@ is
       PDU           : PDU_Buffer;
       PDU_Length    : PDU_Data_Length)
      with Pre  => PDU_Length + MBAP_Header_Size <= Max_ADU_Size,
-          Post => ADU_Length = PDU_Length + MBAP_Header_Size;
+          Post => ADU_Length = PDU_Length + MBAP_Header_Size
+                  and then ADU (2) = 0
+                  and then ADU (3) = 0
+                  and then ADU (6) = Byte (Unit);
 
    --  Parse TCP frame, extract PDU
    --  Verifies protocol ID and extracts transaction ID, unit ID, and PDU
@@ -58,7 +61,12 @@ is
       Unit          : out Unit_Id;
       PDU           : out PDU_Buffer;
       PDU_Length    : out Natural;
-      Result        : out Status);
+      Result        : out Status)
+     with Post => (if Result = Success
+                   then ADU_Length >= MBAP_Header_Size + 1
+                        and then PDU_Length >= 1
+                        and then PDU_Length <= Max_PDU_Size
+                   else PDU_Length = 0);
 
    --  Extract transaction ID from frame (for response matching)
    function Get_Transaction_Id (ADU : ADU_Buffer) return Transaction_Id;
