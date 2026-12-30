@@ -163,13 +163,15 @@ private
      (Request_PDU  : Protocol.PDU_Buffer;
       Request_Len  : Natural;
       Response_PDU : out Protocol.PDU_Buffer;
-      Response_Len : out Natural);
+      Response_Len : out Natural)
+     with Post => Response_Len <= Protocol.Max_PDU_Size;
 
    --  Build exception response PDU
    procedure Build_Exception_Response
      (FC           : Function_Code;
       Exception_St : Status;
       Response     : out Protocol.PDU_Buffer;
-      Response_Len : out Natural);
+      Response_Len : out Natural)
+     with Post => Response_Len = 2;
 
 end Ada_Modbus.Slave_Generic;

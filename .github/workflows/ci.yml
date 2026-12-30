@@ -177,7 +177,7 @@ jobs:
           path: |
             ~/.cache/alire
             obj/gnatprove
-          key: spark-${{ runner.os }}-${{ hashFiles('src/**/*.ads', 'src/**/*.adb') }}
+          key: spark-${{ runner.os }}-${{ hashFiles('src/**/*.ads', 'src/**/*.adb', 'tests/spark/**/*.ads', 'tests/spark/**/*.adb') }}
 
       - name: SPARK proof
         run: |
@@ -207,6 +207,10 @@ jobs:
             2>&1 | tee spark_tls_embedded.txt
           check_spark_summary tls_embedded/obj/host/disabled_aes_enabled_size/gnatprove/gnatprove.out
 
+          alr exec -- gnatprove -P tests/spark/spark_proofs.gpr --mode=prove --level=1 -j0 \
+            --report=statistics --output=oneline 2>&1 | tee spark_proofs.txt
+          check_spark_summary obj/spark_proofs/gnatprove/gnatprove.out
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -214,8 +218,10 @@ jobs:
           path: |
             spark.txt
             spark_tls_embedded.txt
+            spark_proofs.txt
             obj/gnatprove/gnatprove.out
             tls_embedded/obj/host/disabled_aes_enabled_size/gnatprove/gnatprove.out
+            obj/spark_proofs/gnatprove/gnatprove.out
 
   build-windows:
     runs-on: windows-latest

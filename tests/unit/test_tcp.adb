@@ -2,8 +2,10 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
+with Ada.Streams;
 with AUnit.Assertions; use AUnit.Assertions;
 with AUnit.Test_Cases; use AUnit.Test_Cases;
+with GNAT.Sockets;
 with Ada_Modbus; use Ada_Modbus;
 with Ada_Modbus.Protocol; use Ada_Modbus.Protocol;
 with Ada_Modbus.Protocol.TCP; use Ada_Modbus.Protocol.TCP;
@@ -370,6 +372,282 @@ package body Test_TCP is
       Run_Once ("[::1]");
    end Test_IPv6_Loopback;
 
+   --  Helper: send raw bytes on a GNAT.Sockets socket
+   procedure Send_Raw
+     (Sock : GNAT.Sockets.Socket_Type;
+      Data : Byte_Array)
+   is
+      use Ada.Streams;
+      Buf    : Stream_Element_Array (1 .. Stream_Element_Offset (Data'Length));
+      Offset : Stream_Element_Offset := 1;
+      Last   : Stream_Element_Offset;
+   begin
+      for I in Data'Range loop
+         Buf (Stream_Element_Offset (I - Data'First + 1)) := Stream_Element (Data (I));
+      end loop;
+      while Offset <= Buf'Last loop
+         GNAT.Sockets.Send_Socket (Sock, Buf (Offset .. Buf'Last), Last);
+         exit when Last < Offset;
+         Offset := Last + 1;
+      end loop;
+   end Send_Raw;
+
+   --  Helper: create a listening IPv4 loopback socket on an OS-assigned port
+   procedure Create_Loopback_Listener
+     (Sock : out GNAT.Sockets.Socket_Type;
+      Port : out Natural)
+   is
+      use GNAT.Sockets;
+      Addr : Sock_Addr_Type;
+   begin
+      Create_Socket (Sock, Family_Inet, Socket_Stream);
+      Set_Socket_Option (Sock, Socket_Level, (Reuse_Address, True));
+      Addr := (Family => Family_Inet, Addr => Loopback_Inet_Addr, Port => 0);
+      Bind_Socket (Sock, Addr);
+      Listen_Socket (Sock, 1);
+      Port := Natural (Get_Socket_Name (Sock).Port);
+   end Create_Loopback_Listener;
+
+   --  Test: Fragmented Receive_Frame (2-byte chunks)
+   procedure Test_Fragmented_Receive_Frame (T : in out Test_Case'Class);
+   procedure Test_Fragmented_Receive_Frame (T : in out Test_Case'Class) is
+      pragma Unreferenced (T);
+      package T_TCP renames Ada_Modbus.Transport.TCP;
+      use type T_TCP.Connection_State;
+      Frame  : constant Byte_Array (0 .. 11) :=
+        [16#00#, 16#01#, 16#00#, 16#00#, 16#00#, 16#06#,
+         16#01#, 16#03#, 16#00#, 16#00#, 16#00#, 16#0A#];
+      Server : GNAT.Sockets.Socket_Type;
+      Port   : Natural;
+      Client : T_TCP.TCP_Connection;
+      Res    : Status;
+      Buf    : Byte_Array (0 .. 259);
+      Len    : Natural := 0;
+
+      task Sender is
+         entry Start;
+         entry Done;
+      end Sender;
+
+      task body Sender is
+         Peer : GNAT.Sockets.Socket_Type;
+         Addr : GNAT.Sockets.Sock_Addr_Type;
+         Pos  : Natural := Frame'First;
+      begin
+         accept Start;
+         GNAT.Sockets.Accept_Socket (Server, Peer, Addr);
+         while Pos <= Frame'Last loop
+            Send_Raw (Peer, Frame (Pos .. Natural'Min (Pos + 1, Frame'Last)));
+            Pos := Pos + 2;
+            delay 0.01;
+         end loop;
+         GNAT.Sockets.Close_Socket (Peer);
+         accept Done;
+      end Sender;
+   begin
+      Create_Loopback_Listener (Server, Port);
+      Sender.Start;
+      T_TCP.Connect (Client, "127.0.0.1", Port, 2.0, Res);
+      Assert (Res = Success, "Fragmented test connect failed");
+      T_TCP.Receive_Frame (Client, Buf, Len, 2000, Res);
+      Assert (Res = Success, "Fragmented Receive_Frame should succeed");
+      Assert (Len = Frame'Length, "Fragmented Receive_Frame length should be 12");
+      Assert (Buf (0 .. Len - 1) = Frame, "Fragmented Receive_Frame payload mismatch");
+      Assert (T_TCP.State (Client) = T_TCP.Connected,
+              "Client should stay Connected after valid fragmented frame");
+      Sender.Done;
+      T_TCP.Disconnect (Client);
+      GNAT.Sockets.Close_Socket (Server);
+   end Test_Fragmented_Receive_Frame;
+
+   --  Test: Peer disconnect mid-frame (4 MBAP bytes then close)
+   procedure Test_Peer_Disconnect_Mid_Frame (T : in out Test_Case'Class);
+   procedure Test_Peer_Disconnect_Mid_Frame (T : in out Test_Case'Class) is
+      pragma Unreferenced (T);
+      package T_TCP renames Ada_Modbus.Transport.TCP;
+      use type T_TCP.Connection_State;
+      Partial : constant Byte_Array (0 .. 3) := [16#00#, 16#01#, 16#00#, 16#00#];
+      Server  : GNAT.Sockets.Socket_Type;
+      Port    : Natural;
+      Client  : T_TCP.TCP_Connection;
+      Res     : Status;
+      Buf     : Byte_Array (0 .. 259);
+      Len     : Natural := 99;
+
+      task Sender is
+         entry Start;
+         entry Done;
+      end Sender;
+
+      task body Sender is
+         Peer : GNAT.Sockets.Socket_Type;
+         Addr : GNAT.Sockets.Sock_Addr_Type;
+      begin
+         accept Start;
+         GNAT.Sockets.Accept_Socket (Server, Peer, Addr);
+         Send_Raw (Peer, Partial);
+         GNAT.Sockets.Close_Socket (Peer);
+         accept Done;
+      end Sender;
+   begin
+      Create_Loopback_Listener (Server, Port);
+      Sender.Start;
+      T_TCP.Connect (Client, "127.0.0.1", Port, 2.0, Res);
+      Assert (Res = Success, "Mid-frame disconnect connect failed");
+      T_TCP.Receive_Frame (Client, Buf, Len, 2000, Res);
+      Assert (Res = Frame_Error, "Mid-frame disconnect should return Frame_Error");
+      Assert (Len = 0, "Length should be 0 on mid-frame disconnect");
+      Assert (T_TCP.State (Client) = T_TCP.Disconnected,
+              "Client should be Disconnected after peer closes mid-frame");
+      Sender.Done;
+      T_TCP.Disconnect (Client);
+      GNAT.Sockets.Close_Socket (Server);
+   end Test_Peer_Disconnect_Mid_Frame;
+
+   --  Test: Buffer_Too_Small disconnects to prevent stream desync
+   procedure Test_Buffer_Too_Small (T : in out Test_Case'Class);
+   procedure Test_Buffer_Too_Small (T : in out Test_Case'Class) is
+      pragma Unreferenced (T);
+      package T_TCP renames Ada_Modbus.Transport.TCP;
+      use type T_TCP.Connection_State;
+      Frame  : constant Byte_Array (0 .. 11) :=
+        [16#00#, 16#01#, 16#00#, 16#00#, 16#00#, 16#06#,
+         16#01#, 16#03#, 16#00#, 16#00#, 16#00#, 16#0A#];
+      Server : GNAT.Sockets.Socket_Type;
+      Port   : Natural;
+      Client : T_TCP.TCP_Connection;
+      Res    : Status;
+      Small  : Byte_Array (0 .. 7);
+      Len    : Natural := 99;
+
+      task Sender is
+         entry Start;
+         entry Done;
+      end Sender;
+
+      task body Sender is
+         Peer : GNAT.Sockets.Socket_Type;
+         Addr : GNAT.Sockets.Sock_Addr_Type;
+      begin
+         accept Start;
+         GNAT.Sockets.Accept_Socket (Server, Peer, Addr);
+         Send_Raw (Peer, Frame);
+         delay 0.05;
+         GNAT.Sockets.Close_Socket (Peer);
+         accept Done;
+      end Sender;
+   begin
+      Create_Loopback_Listener (Server, Port);
+      Sender.Start;
+      T_TCP.Connect (Client, "127.0.0.1", Port, 2.0, Res);
+      Assert (Res = Success, "Buffer_Too_Small connect failed");
+      T_TCP.Receive_Frame (Client, Small, Len, 2000, Res);
+      Assert (Res = Buffer_Too_Small,
+              "Receive_Frame with 8-byte buffer and 12-byte frame should return Buffer_Too_Small");
+      Assert (Len = 0, "Length should be 0 on Buffer_Too_Small");
+      Assert (T_TCP.State (Client) = T_TCP.Disconnected,
+              "Client should disconnect on Buffer_Too_Small to prevent desync");
+      Sender.Done;
+      T_TCP.Disconnect (Client);
+      GNAT.Sockets.Close_Socket (Server);
+   end Test_Buffer_Too_Small;
+
+   --  Test: Malformed MBAP headers over real sockets
+   procedure Test_Malformed_MBAP_Over_Socket (T : in out Test_Case'Class);
+   procedure Test_Malformed_MBAP_Over_Socket (T : in out Test_Case'Class) is
+      pragma Unreferenced (T);
+      package T_TCP renames Ada_Modbus.Transport.TCP;
+      use type T_TCP.Connection_State;
+
+      procedure Run_Malformed (Bad_Frame : Byte_Array; Label : String) is
+         Server : GNAT.Sockets.Socket_Type;
+         Port   : Natural;
+         Client : T_TCP.TCP_Connection;
+         Res    : Status;
+         Buf    : Byte_Array (0 .. 259);
+         Len    : Natural := 99;
+
+         task Sender is
+            entry Start;
+            entry Done;
+         end Sender;
+
+         task body Sender is
+            Peer : GNAT.Sockets.Socket_Type;
+            Addr : GNAT.Sockets.Sock_Addr_Type;
+         begin
+            accept Start;
+            GNAT.Sockets.Accept_Socket (Server, Peer, Addr);
+            Send_Raw (Peer, Bad_Frame);
+            delay 0.05;
+            GNAT.Sockets.Close_Socket (Peer);
+            accept Done;
+         end Sender;
+      begin
+         Create_Loopback_Listener (Server, Port);
+         Sender.Start;
+         T_TCP.Connect (Client, "127.0.0.1", Port, 2.0, Res);
+         Assert (Res = Success, Label & " connect failed");
+         T_TCP.Receive_Frame (Client, Buf, Len, 2000, Res);
+         Assert (Res = Frame_Error, Label & " should return Frame_Error");
+         Assert (Len = 0, Label & " length should be 0");
+         Assert (T_TCP.State (Client) = T_TCP.Disconnected,
+                 Label & " should disconnect client");
+         Sender.Done;
+         T_TCP.Disconnect (Client);
+         GNAT.Sockets.Close_Socket (Server);
+      end Run_Malformed;
+   begin
+      --  Non-zero Protocol ID (0x0001)
+      Run_Malformed ([16#00#, 16#01#, 16#00#, 16#01#, 16#00#, 16#06#,
+                      16#01#, 16#03#, 16#00#, 16#00#, 16#00#, 16#0A#],
+                     "Non-zero Protocol ID");
+      --  MBAP Length < 2 (1)
+      Run_Malformed ([16#00#, 16#01#, 16#00#, 16#00#, 16#00#, 16#01#,
+                      16#01#, 16#03#],
+                     "MBAP Length < 2");
+      --  MBAP Length > 254 (255)
+      Run_Malformed ([16#00#, 16#01#, 16#00#, 16#00#, 16#00#, 16#FF#,
+                      16#01#, 16#03#],
+                     "MBAP Length > 254");
+   end Test_Malformed_MBAP_Over_Socket;
+
+   --  Test: Connect error on closed port and I/O on disconnected handle
+   procedure Test_Connect_Error_And_Disconnected_IO (T : in out Test_Case'Class);
+   procedure Test_Connect_Error_And_Disconnected_IO (T : in out Test_Case'Class) is
+      pragma Unreferenced (T);
+      package T_TCP renames Ada_Modbus.Transport.TCP;
+      use type T_TCP.Connection_State;
+      Temp_Sock   : GNAT.Sockets.Socket_Type;
+      Closed_Port : Natural;
+      Client      : T_TCP.TCP_Connection;
+      Res         : Status;
+      Frame       : constant Byte_Array (0 .. 11) :=
+        [16#00#, 16#01#, 16#00#, 16#00#, 16#00#, 16#06#,
+         16#01#, 16#03#, 16#00#, 16#00#, 16#00#, 16#0A#];
+      Buf         : Byte_Array (0 .. 259);
+      Len         : Natural := 0;
+   begin
+      Create_Loopback_Listener (Temp_Sock, Closed_Port);
+      GNAT.Sockets.Close_Socket (Temp_Sock);
+
+      T_TCP.Connect (Client, "127.0.0.1", Closed_Port, 0.5, Res);
+      Assert (Res /= Success, "Connect to closed port should fail");
+      Assert (T_TCP.State (Client) = T_TCP.Error,
+              "State should be Error after failed connect");
+      Assert (T_TCP.Last_Error (Client)'Length > 0,
+              "Last_Error should be non-empty after failed connect");
+      T_TCP.Disconnect (Client);
+      Assert (T_TCP.State (Client) = T_TCP.Disconnected,
+              "State should be Disconnected after Disconnect");
+
+      T_TCP.Send_Frame (Client, Frame, Res);
+      Assert (Res = Frame_Error, "Send_Frame on disconnected socket should return Frame_Error");
+
+      T_TCP.Receive_Frame (Client, Buf, Len, 100, Res);
+      Assert (Res = Frame_Error, "Receive_Frame on disconnected socket should return Frame_Error");
+   end Test_Connect_Error_And_Disconnected_IO;
+
    overriding procedure Register_Tests (T : in Out TCP_Test_Case) is
    begin
       Registration.Register_Routine (T, Test_Build_Frame'Access, "Build TCP frame");
@@ -385,6 +663,16 @@ package body Test_TCP is
       Registration.Register_Routine (T, Test_Length_Mismatch'Access, "Length mismatch");
       Registration.Register_Routine (T, Test_Invalid_Unit_Id'Access, "Invalid Unit ID");
       Registration.Register_Routine (T, Test_IPv6_Loopback'Access, "IPv6 loopback (::1 and [::1])");
+      Registration.Register_Routine (T, Test_Fragmented_Receive_Frame'Access,
+                                     "Fragmented Receive_Frame");
+      Registration.Register_Routine (T, Test_Peer_Disconnect_Mid_Frame'Access,
+                                     "Peer disconnect mid-frame");
+      Registration.Register_Routine (T, Test_Buffer_Too_Small'Access,
+                                     "Buffer_Too_Small disconnect");
+      Registration.Register_Routine (T, Test_Malformed_MBAP_Over_Socket'Access,
+                                     "Malformed MBAP over socket");
+      Registration.Register_Routine (T, Test_Connect_Error_And_Disconnected_IO'Access,
+                                     "Connect error & disconnected I/O");
    end Register_Tests;
 
    function Suite return AUnit.Test_Suites.Access_Test_Suite is

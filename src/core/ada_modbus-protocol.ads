@@ -90,8 +90,9 @@ is
       Length        : out Natural;
       Start_Address : Coil_Address;
       Values        : Coil_Array)
-     with Pre => Values'Length >= 1
-                 and then Values'Length <= 1968;
+     with Pre  => Values'Length >= 1
+                  and then Values'Length <= 1968,
+          Post => Length >= 7 and then Length <= Max_PDU_Size;
 
    --  Write Multiple Registers (FC 16)
    --  Request: FC(1) + Start(2) + Quantity(2) + ByteCount(1) + Values(2*n)
@@ -162,7 +163,8 @@ is
    --  Request: FC(1) = 1 byte (just function code)
    procedure Encode_Read_Exception_Status_Request
      (Buffer : out PDU_Buffer;
-      Length : out Natural);
+      Length : out Natural)
+     with Post => Length = 1;
 
    --  Read Exception Status Response
    --  Response: FC(1) + ExceptionStatus(1) = 2 bytes
@@ -178,7 +180,8 @@ is
      (Buffer       : out PDU_Buffer;
       Length       : out Natural;
       Sub_Function : Interfaces.Unsigned_16;
-      Data         : Interfaces.Unsigned_16);
+      Data         : Interfaces.Unsigned_16)
+     with Post => Length = 5;
 
    --  Diagnostics Response
    --  Response: FC(1) + SubFunction(2) + Data(2) = 5 bytes
@@ -193,7 +196,8 @@ is
    --  Request: FC(1) = 1 byte
    procedure Encode_Report_Server_Id_Request
      (Buffer : out PDU_Buffer;
-      Length : out Natural);
+      Length : out Natural)
+     with Post => Length = 1;
 
    --  Report Server ID Response
    --  Response: FC(1) + ByteCount(1) + ServerID(1) + RunIndicator(1) + Data(n)
@@ -215,7 +219,8 @@ is
       Length   : out Natural;
       Address  : Register_Address;
       And_Mask : Register_Value;
-      Or_Mask  : Register_Value);
+      Or_Mask  : Register_Value)
+     with Post => Length = 7;
 
    --  Mask Write Register Response (echo)
    procedure Decode_Mask_Write_Register_Response
@@ -237,8 +242,9 @@ is
       Read_Quantity     : Register_Count;
       Write_Start       : Register_Address;
       Write_Values      : Register_Array)
-     with Pre => Write_Values'Length >= 1
-                 and then Write_Values'Length <= 121;
+     with Pre  => Write_Values'Length >= 1
+                  and then Write_Values'Length <= 121,
+          Post => Length = 10 + 2 * Write_Values'Length;
 
    --  Read/Write Multiple Registers Response
    --  Response: FC(1) + ByteCount(1) + ReadValues(2*n)

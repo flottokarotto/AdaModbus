@@ -85,7 +85,8 @@ is
       Run_Indicator : out Boolean;
       Add_Data      : out Byte_Array;
       Add_Data_Len  : out Natural) return Status
-     with Side_Effects, Global => null;
+     with Side_Effects, Global => null,
+          Post => Add_Data_Len = 0;
 
    --  Mask Write Register (FC 22) - not supported
    function Null_Mask_Write_Register

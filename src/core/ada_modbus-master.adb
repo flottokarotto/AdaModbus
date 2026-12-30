@@ -85,27 +85,30 @@ is
    -- Execute_Transaction --
    ---------------------------
 
-   function Execute_Transaction
+   procedure Execute_Transaction
      (Ctx        : in out Master_Context;
       Slave      : Unit_Id;
       Request    : Protocol.PDU_Buffer;
       Req_Length : Natural;
       Response   : out Protocol.PDU_Buffer;
-      Resp_Len   : out Natural;
-      Timeout_Ms : Natural) return Status
+      Resp_Len   : out Protocol.PDU_Data_Length;
+      Timeout_Ms : Natural;
+      Result     : out Status)
    is
       Actual_Timeout : constant Natural :=
         (if Timeout_Ms > 0 then Timeout_Ms else Ctx.Config.Default_Timeout);
       Start_Time     : Interfaces.Unsigned_32;
       Bytes_Sent     : Natural;
       Bytes_Received : Natural;
-      Result         : Status;
+      Parse_Result   : Status;
 
       function Receive_Exact
         (Buf    : out Byte_Array;
          Needed : Natural) return Natural
         with Side_Effects,
-             Pre  => Needed = Buf'Length and then Buf'First = 0,
+             Pre  => Buf'First = 0
+                     and then Buf'Last < Natural'Last
+                     and then Needed = Buf'Length,
              Post => Receive_Exact'Result <= Needed
       is
          Got     : Natural := 0;
@@ -124,12 +127,13 @@ is
             end if;
             Rem_Ms := Actual_Timeout - Natural (Elapsed);
             declare
-               Part : Byte_Array (0 .. Needed - Got - 1);
+               Part_Len : constant Natural := Needed - Got;
+               Part     : Byte_Array (0 .. Part_Len - 1);
             begin
-               Chunk := Receive (Ctx.Transport, Part, Needed - Got, Rem_Ms);
+               Chunk := Receive (Ctx.Transport, Part, Part_Len, Rem_Ms);
                exit when Chunk = 0;
-               if Chunk > Needed - Got then
-                  Chunk := Needed - Got;
+               if Chunk > Part_Len then
+                  Chunk := Part_Len;
                end if;
                for I in 0 .. Chunk - 1 loop
                   pragma Loop_Invariant (Got + I < Needed);
@@ -169,12 +173,13 @@ is
                Want := Protocol.RTU.Max_ADU_Size - Got;
             end if;
             declare
-               Part : Byte_Array (0 .. Want - 1);
+               Part_Len : constant Natural := Want;
+               Part     : Byte_Array (0 .. Part_Len - 1);
             begin
-               Chunk := Receive (Ctx.Transport, Part, Want, Rem_Ms);
+               Chunk := Receive (Ctx.Transport, Part, Part_Len, Rem_Ms);
                exit when Chunk = 0;
-               if Chunk > Want then
-                  Chunk := Want;
+               if Chunk > Part_Len then
+                  Chunk := Part_Len;
                end if;
                for I in 0 .. Chunk - 1 loop
                   pragma Loop_Invariant (Got + I < Protocol.RTU.Max_ADU_Size);
@@ -210,12 +215,13 @@ is
             Rem_Ms := Actual_Timeout - Natural (Elapsed);
             Want := Protocol.ASCII.Max_Frame_Size - Got;
             declare
-               Part : Byte_Array (0 .. Want - 1);
+               Part_Len : constant Natural := Want;
+               Part     : Byte_Array (0 .. Part_Len - 1);
             begin
-               Chunk := Receive (Ctx.Transport, Part, Want, Rem_Ms);
+               Chunk := Receive (Ctx.Transport, Part, Part_Len, Rem_Ms);
                exit when Chunk = 0;
-               if Chunk > Want then
-                  Chunk := Want;
+               if Chunk > Part_Len then
+                  Chunk := Part_Len;
                end if;
                for I in 0 .. Chunk - 1 loop
                   pragma Loop_Invariant (Got + I < Protocol.ASCII.Max_Frame_Size);
@@ -230,6 +236,7 @@ is
    begin
       Response := [others => 0];
       Resp_Len := 0;
+      Result := Timeout;
       Start_Time := Get_Tick_Ms;
 
       case Ctx.Config.Mode is
@@ -246,37 +253,43 @@ is
                --  Send frame
                Bytes_Sent := Send (Ctx.Transport, ADU (0 .. ADU_Len - 1));
                if Bytes_Sent /= ADU_Len then
-                  return Frame_Error;
+                  Result := Frame_Error;
+                  return;
                end if;
 
                --  Skip response for broadcast
                if Slave = Broadcast_Address then
-                  return Success;
+                  Result := Success;
+                  return;
                end if;
 
                --  Accumulate response frame across fragmented serial/RTOS reads
                Receive_RTU_Frame (Recv_Buf, Bytes_Received);
 
                if Bytes_Received = 0 then
-                  return Timeout;
+                  Result := Timeout;
+                  return;
                end if;
 
                --  Parse RTU frame
                Protocol.RTU.Parse_Frame
-                 (Recv_Buf, Bytes_Received, Recv_Slave, Response, Resp_Len, Result);
+                 (Recv_Buf, Bytes_Received, Recv_Slave, Response, Resp_Len, Parse_Result);
 
-               if Result /= Success then
+               if Parse_Result /= Success then
                   Resp_Len := 0;
-                  return Result;
+                  Result := Parse_Result;
+                  return;
                end if;
 
                --  Verify slave address matches
                if Recv_Slave /= Slave then
                   Resp_Len := 0;
-                  return Invalid_Response;
+                  Result := Invalid_Response;
+                  return;
                end if;
 
-               return Success;
+               Result := Success;
+               return;
             end;
 
          when ASCII =>
@@ -287,7 +300,8 @@ is
                Recv_Slave : Unit_Id;
             begin
                if 1 + 2 * (1 + Req_Length) + 4 > Protocol.ASCII.Max_Frame_Size then
-                  return Invalid_Request;
+                  Result := Invalid_Request;
+                  return;
                end if;
 
                --  Build ASCII frame
@@ -296,44 +310,50 @@ is
                --  Send frame
                Bytes_Sent := Send (Ctx.Transport, Frame (0 .. Frame_Len - 1));
                if Bytes_Sent /= Frame_Len then
-                  return Frame_Error;
+                  Result := Frame_Error;
+                  return;
                end if;
 
                --  Skip response for broadcast
                if Slave = Broadcast_Address then
-                  return Success;
+                  Result := Success;
+                  return;
                end if;
 
                --  Accumulate ASCII frame until CRLF across fragmented reads
                Receive_ASCII_Frame (Recv_Buf, Bytes_Received);
 
                if Bytes_Received = 0 then
-                  return Timeout;
+                  Result := Timeout;
+                  return;
                end if;
 
                --  Parse ASCII frame
                Protocol.ASCII.Parse_Frame
-                 (Recv_Buf, Bytes_Received, Recv_Slave, Response, Resp_Len, Result);
+                 (Recv_Buf, Bytes_Received, Recv_Slave, Response, Resp_Len, Parse_Result);
 
-               if Result /= Success then
+               if Parse_Result /= Success then
                   Resp_Len := 0;
-                  return Result;
+                  Result := Parse_Result;
+                  return;
                end if;
 
                --  Verify slave address matches
                if Recv_Slave /= Slave then
                   Resp_Len := 0;
-                  return Invalid_Response;
+                  Result := Invalid_Response;
+                  return;
                end if;
 
-               return Success;
+               Result := Success;
+               return;
             end;
 
          when TCP =>
             declare
                ADU        : Protocol.TCP.ADU_Buffer;
                ADU_Len    : Natural;
-               Recv_Buf   : Protocol.TCP.ADU_Buffer;
+               Recv_Buf   : Protocol.TCP.ADU_Buffer := [others => 0];
                Recv_Trans : Protocol.TCP.Transaction_Id;
                Recv_Unit  : Unit_Id;
             begin
@@ -347,7 +367,8 @@ is
                --  Send frame
                Bytes_Sent := Send (Ctx.Transport, ADU (0 .. ADU_Len - 1));
                if Bytes_Sent /= ADU_Len then
-                  return Frame_Error;
+                  Result := Frame_Error;
+                  return;
                end if;
 
                --  Note: Modbus TCP has no broadcast; Unit ID 0 is a valid address.
@@ -357,7 +378,8 @@ is
                begin
                   Bytes_Received := Receive_Exact (Header_Buf, 7);
                   if Bytes_Received < 7 then
-                     return Timeout;
+                     Result := Timeout;
+                     return;
                   end if;
                   Recv_Buf (0 .. 6) := Header_Buf;
                end;
@@ -365,14 +387,16 @@ is
                --  Validate MBAP Protocol ID (must be 0x0000) and frame length
                --  before computing Remaining = Expected_Len - 7.
                if Recv_Buf (2) /= 0 or else Recv_Buf (3) /= 0 then
-                  return Frame_Error;
+                  Result := Frame_Error;
+                  return;
                end if;
 
                declare
                   Expected_Len : constant Natural := Protocol.TCP.Get_Expected_Length (Recv_Buf);
                begin
                   if Expected_Len < 8 or else Expected_Len > Protocol.TCP.Max_ADU_Size then
-                     return Frame_Error;
+                     Result := Frame_Error;
+                     return;
                   end if;
 
                   declare
@@ -382,7 +406,8 @@ is
                   begin
                      More_Recv := Receive_Exact (More_Buf, Remaining);
                      if More_Recv /= Remaining then
-                        return Timeout;
+                        Result := Timeout;
+                        return;
                      end if;
 
                      for I in 0 .. Remaining - 1 loop
@@ -395,26 +420,30 @@ is
 
                --  Parse TCP frame
                Protocol.TCP.Parse_Frame
-                 (Recv_Buf, Bytes_Received, Recv_Trans, Recv_Unit, Response, Resp_Len, Result);
+                 (Recv_Buf, Bytes_Received, Recv_Trans, Recv_Unit, Response, Resp_Len, Parse_Result);
 
-               if Result /= Success then
+               if Parse_Result /= Success then
                   Resp_Len := 0;
-                  return Result;
+                  Result := Parse_Result;
+                  return;
                end if;
 
                --  Verify transaction ID matches
                if Recv_Trans /= Ctx.Transaction_Id then
                   Resp_Len := 0;
-                  return Invalid_Response;
+                  Result := Invalid_Response;
+                  return;
                end if;
 
                --  Accept matching unit ID (note: some TCP gateways echo Unit ID 0 or 255)
                if Recv_Unit /= Slave and then Recv_Unit /= 0 and then Recv_Unit /= 255 then
                   Resp_Len := 0;
-                  return Invalid_Response;
+                  Result := Invalid_Response;
+                  return;
                end if;
 
-               return Success;
+               Result := Success;
+               return;
             end;
       end case;
    end Execute_Transaction;
@@ -434,7 +463,7 @@ is
       Request  : Protocol.PDU_Buffer;
       Req_Len  : Natural;
       Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Resp_Len : Protocol.PDU_Data_Length;
       Count    : Natural;
       Result   : Status;
    begin
@@ -444,7 +473,9 @@ is
          return Invalid_Request;
       end if;
 
-      if Values'Length < Natural (Quantity) then
+      if Values'First > Values'Last
+        or else Values'Last - Values'First < Natural (Quantity) - 1
+      then
          return Buffer_Too_Small;
       end if;
 
@@ -453,8 +484,8 @@ is
         (Request, Req_Len, FC_Read_Coils, Start_Address, Quantity);
 
       --  Execute transaction
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -463,7 +494,7 @@ is
       --  Decode response into exact slice for Quantity
       Protocol.Decode_Read_Bits_Response
         (Response, Resp_Len,
-         Values (Values'First .. Values'First + Natural (Quantity) - 1),
+         Values (Values'First .. Values'First + (Natural (Quantity) - 1)),
          Count, Result);
 
       if Result = Success then
@@ -492,7 +523,7 @@ is
       Request  : Protocol.PDU_Buffer;
       Req_Len  : Natural;
       Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Resp_Len : Protocol.PDU_Data_Length;
       Count    : Natural;
       Result   : Status;
    begin
@@ -502,15 +533,17 @@ is
          return Invalid_Request;
       end if;
 
-      if Values'Length < Natural (Quantity) then
+      if Values'First > Values'Last
+        or else Values'Last - Values'First < Natural (Quantity) - 1
+      then
          return Buffer_Too_Small;
       end if;
 
       Protocol.Encode_Read_Bits_Request
         (Request, Req_Len, FC_Read_Discrete_Inputs, Start_Address, Quantity);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -518,7 +551,7 @@ is
 
       Protocol.Decode_Read_Bits_Response
         (Response, Resp_Len,
-         Values (Values'First .. Values'First + Natural (Quantity) - 1),
+         Values (Values'First .. Values'First + (Natural (Quantity) - 1)),
          Count, Result);
 
       if Result = Success then
@@ -547,7 +580,7 @@ is
       Request  : Protocol.PDU_Buffer;
       Req_Len  : Natural;
       Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Resp_Len : Protocol.PDU_Data_Length;
       Count    : Natural;
       Result   : Status;
    begin
@@ -557,15 +590,17 @@ is
          return Invalid_Request;
       end if;
 
-      if Values'Length < Natural (Quantity) then
+      if Values'First > Values'Last
+        or else Values'Last - Values'First < Natural (Quantity) - 1
+      then
          return Buffer_Too_Small;
       end if;
 
       Protocol.Encode_Read_Registers_Request
         (Request, Req_Len, FC_Read_Holding_Registers, Start_Address, Quantity);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -573,7 +608,7 @@ is
 
       Protocol.Decode_Read_Registers_Response
         (Response, Resp_Len,
-         Values (Values'First .. Values'First + Natural (Quantity) - 1),
+         Values (Values'First .. Values'First + (Natural (Quantity) - 1)),
          Count, Result);
 
       if Result = Success then
@@ -602,7 +637,7 @@ is
       Request  : Protocol.PDU_Buffer;
       Req_Len  : Natural;
       Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Resp_Len : Protocol.PDU_Data_Length;
       Count    : Natural;
       Result   : Status;
    begin
@@ -612,15 +647,17 @@ is
          return Invalid_Request;
       end if;
 
-      if Values'Length < Natural (Quantity) then
+      if Values'First > Values'Last
+        or else Values'Last - Values'First < Natural (Quantity) - 1
+      then
          return Buffer_Too_Small;
       end if;
 
       Protocol.Encode_Read_Registers_Request
         (Request, Req_Len, FC_Read_Input_Registers, Start_Address, Quantity);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -628,7 +665,7 @@ is
 
       Protocol.Decode_Read_Registers_Response
         (Response, Resp_Len,
-         Values (Values'First .. Values'First + Natural (Quantity) - 1),
+         Values (Values'First .. Values'First + (Natural (Quantity) - 1)),
          Count, Result);
 
       if Result = Success then
@@ -656,15 +693,15 @@ is
       Request   : Protocol.PDU_Buffer;
       Req_Len   : Natural;
       Response  : Protocol.PDU_Buffer;
-      Resp_Len  : Natural;
+      Resp_Len  : Protocol.PDU_Data_Length;
       Resp_Addr : Register_Address;
       Resp_Val  : Register_Value;
       Result    : Status;
    begin
       Protocol.Encode_Write_Single_Coil_Request (Request, Req_Len, Address, Value);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -703,15 +740,15 @@ is
       Request   : Protocol.PDU_Buffer;
       Req_Len   : Natural;
       Response  : Protocol.PDU_Buffer;
-      Resp_Len  : Natural;
+      Resp_Len  : Protocol.PDU_Data_Length;
       Resp_Addr : Register_Address;
       Resp_Val  : Register_Value;
       Result    : Status;
    begin
       Protocol.Encode_Write_Single_Register_Request (Request, Req_Len, Address, Value);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -749,7 +786,7 @@ is
       Request   : Protocol.PDU_Buffer;
       Req_Len   : Natural;
       Response  : Protocol.PDU_Buffer;
-      Resp_Len  : Natural;
+      Resp_Len  : Protocol.PDU_Data_Length;
       Resp_Addr : Register_Address;
       Resp_Qty  : Natural;
       Result    : Status;
@@ -760,8 +797,8 @@ is
 
       Protocol.Encode_Write_Multiple_Coils_Request (Request, Req_Len, Start_Address, Values);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -799,7 +836,7 @@ is
       Request   : Protocol.PDU_Buffer;
       Req_Len   : Natural;
       Response  : Protocol.PDU_Buffer;
-      Resp_Len  : Natural;
+      Resp_Len  : Protocol.PDU_Data_Length;
       Resp_Addr : Register_Address;
       Resp_Qty  : Natural;
       Result    : Status;
@@ -810,8 +847,8 @@ is
 
       Protocol.Encode_Write_Multiple_Registers_Request (Request, Req_Len, Start_Address, Values);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -848,7 +885,7 @@ is
       Request  : Protocol.PDU_Buffer;
       Req_Len  : Natural;
       Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Resp_Len : Protocol.PDU_Data_Length;
       Result   : Status;
    begin
       Exception_Status := 0;
@@ -859,8 +896,8 @@ is
 
       Protocol.Encode_Read_Exception_Status_Request (Request, Req_Len);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -891,7 +928,7 @@ is
       Request  : Protocol.PDU_Buffer;
       Req_Len  : Natural;
       Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Resp_Len : Protocol.PDU_Data_Length;
       Resp_Sub : Interfaces.Unsigned_16;
       Result   : Status;
    begin
@@ -903,8 +940,8 @@ is
 
       Protocol.Encode_Diagnostics_Request (Request, Req_Len, Sub_Function, Data_In);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -939,7 +976,7 @@ is
       Request  : Protocol.PDU_Buffer;
       Req_Len  : Natural;
       Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Resp_Len : Protocol.PDU_Data_Length;
       Result   : Status;
    begin
       Server_Id := 0;
@@ -953,31 +990,34 @@ is
 
       Protocol.Encode_Report_Server_Id_Request (Request, Req_Len);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
       end if;
 
-      declare
-         Slice_Len : constant Natural :=
-           Natural'Min (Add_Data'Length, Protocol.Max_PDU_Size);
-      begin
-         if Slice_Len = 0 then
-            declare
-               Empty : Byte_Array (0 .. -1) := [];
-            begin
-               Protocol.Decode_Report_Server_Id_Response
-                 (Response, Resp_Len, Server_Id, Run_Indicator, Empty, Add_Data_Len, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: caller supplied zero-length Add_Data buffer
-            end;
-         else
+      if Add_Data'First > Add_Data'Last then
+         declare
+            Empty : Byte_Array (0 .. -1) := [];
+         begin
+            Protocol.Decode_Report_Server_Id_Response
+              (Response, Resp_Len, Server_Id, Run_Indicator, Empty, Add_Data_Len, Result);  --  adalang-analyzer: ignore Dead_Store -- rationale: caller supplied zero-length Add_Data buffer
+         end;
+      else
+         declare
+            Span      : constant Natural := Add_Data'Last - Add_Data'First;
+            Slice_Len : constant Natural :=
+              (if Span >= Protocol.Max_PDU_Size - 1
+               then Protocol.Max_PDU_Size
+               else Span + 1);
+         begin
             Protocol.Decode_Report_Server_Id_Response
               (Response, Resp_Len, Server_Id, Run_Indicator,
-               Add_Data (Add_Data'First .. Add_Data'First + Slice_Len - 1),
+               Add_Data (Add_Data'First .. Add_Data'First + (Slice_Len - 1)),
                Add_Data_Len, Result);
-         end if;
-      end;
+         end;
+      end if;
 
       if Result = Success and then Function_Code (Response (0)) /= FC_Report_Server_Id then
          return Invalid_Response;
@@ -1001,7 +1041,7 @@ is
       Request   : Protocol.PDU_Buffer;
       Req_Len   : Natural;
       Response  : Protocol.PDU_Buffer;
-      Resp_Len  : Natural;
+      Resp_Len  : Protocol.PDU_Data_Length;
       Resp_Addr : Register_Address;
       Resp_And  : Register_Value;
       Resp_Or   : Register_Value;
@@ -1010,8 +1050,8 @@ is
       Protocol.Encode_Mask_Write_Register_Request
         (Request, Req_Len, Address, And_Mask, Or_Mask);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -1054,7 +1094,7 @@ is
       Request  : Protocol.PDU_Buffer;
       Req_Len  : Natural;
       Response : Protocol.PDU_Buffer;
-      Resp_Len : Natural;
+      Resp_Len : Protocol.PDU_Data_Length;
       Count    : Natural;
       Result   : Status;
    begin
@@ -1068,15 +1108,17 @@ is
          return Invalid_Request;
       end if;
 
-      if Read_Values'Length < Natural (Read_Quantity) then
+      if Read_Values'First > Read_Values'Last
+        or else Read_Values'Last - Read_Values'First < Natural (Read_Quantity) - 1
+      then
          return Buffer_Too_Small;
       end if;
 
       Protocol.Encode_Read_Write_Registers_Request
         (Request, Req_Len, Read_Start, Read_Quantity, Write_Start, Write_Values);
 
-      Result := Execute_Transaction
-        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms);
+      Execute_Transaction
+        (Ctx, Slave, Request, Req_Len, Response, Resp_Len, Timeout_Ms, Result);
 
       if Result /= Success then
          return Result;
@@ -1084,7 +1126,7 @@ is
 
       Protocol.Decode_Read_Write_Registers_Response
         (Response, Resp_Len,
-         Read_Values (Read_Values'First .. Read_Values'First + Natural (Read_Quantity) - 1),
+         Read_Values (Read_Values'First .. Read_Values'First + (Natural (Read_Quantity) - 1)),
          Count, Result);
 
       if Result = Success then

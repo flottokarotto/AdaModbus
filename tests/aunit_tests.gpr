@@ -8,10 +8,10 @@ project Aunit_Tests is
    case Host_OS is
       when "Windows_NT" =>
          for Source_Dirs use
-           ("unit", "../src/core", "../src/transport", "../src/transport/windows", "../src/energy");
+           ("unit", "unit/windows", "../src/core", "../src/transport", "../src/transport/windows", "../src/energy");
       when others =>
          for Source_Dirs use
-           ("unit", "../src/core", "../src/transport", "../src/transport/posix", "../src/energy");
+           ("unit", "unit/posix", "../src/core", "../src/transport", "../src/transport/posix", "../src/energy");
    end case;
    for Object_Dir use "../obj/tests";
    for Exec_Dir use "../bin";

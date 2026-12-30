@@ -73,7 +73,8 @@ is
       Values        : out Coil_Array;
       Timeout_Ms    : Natural := 0) return Status
      with Side_Effects,
-          Pre => Values'Length >= Natural (Quantity);
+          Pre => Values'First <= Values'Last
+                 and then Values'Last - Values'First >= Natural (Quantity) - 1;
 
    --  Read Discrete Inputs (FC 02)
    function Read_Discrete_Inputs
@@ -84,7 +85,8 @@ is
       Values        : out Coil_Array;
       Timeout_Ms    : Natural := 0) return Status
      with Side_Effects,
-          Pre => Values'Length >= Natural (Quantity);
+          Pre => Values'First <= Values'Last
+                 and then Values'Last - Values'First >= Natural (Quantity) - 1;
 
    --  Read Holding Registers (FC 03)
    function Read_Holding_Registers
@@ -95,7 +97,8 @@ is
       Values        : out Register_Array;
       Timeout_Ms    : Natural := 0) return Status
      with Side_Effects,
-          Pre => Values'Length >= Natural (Quantity);
+          Pre => Values'First <= Values'Last
+                 and then Values'Last - Values'First >= Natural (Quantity) - 1;
 
    --  Read Input Registers (FC 04)
    function Read_Input_Registers
@@ -106,7 +109,8 @@ is
       Values        : out Register_Array;
       Timeout_Ms    : Natural := 0) return Status
      with Side_Effects,
-          Pre => Values'Length >= Natural (Quantity);
+          Pre => Values'First <= Values'Last
+                 and then Values'Last - Values'First >= Natural (Quantity) - 1;
 
    -------------------------
    --  Write Functions    --
@@ -208,23 +212,22 @@ is
       Write_Values   : Register_Array;
       Timeout_Ms     : Natural := 0) return Status
      with Side_Effects,
-          Pre => Read_Values'Length >= Natural (Read_Quantity);
+          Pre => Read_Values'First <= Read_Values'Last
+                 and then Read_Values'Last - Read_Values'First >= Natural (Read_Quantity) - 1;
 
 private
 
    --  Internal: Execute request/response transaction
-   function Execute_Transaction
+   procedure Execute_Transaction
      (Ctx        : in out Master_Context;
       Slave      : Unit_Id;
       Request    : Protocol.PDU_Buffer;
       Req_Length : Natural;
       Response   : out Protocol.PDU_Buffer;
-      Resp_Len   : out Natural;
-      Timeout_Ms : Natural) return Status
-     with Side_Effects,
-          Pre  => Req_Length > 0 and then Req_Length <= Protocol.Max_PDU_Size,
-          Post => (if Execute_Transaction'Result = Success
-                   then Resp_Len <= Protocol.Max_PDU_Size
-                   else Resp_Len = 0);
+      Resp_Len   : out Protocol.PDU_Data_Length;
+      Timeout_Ms : Natural;
+      Result     : out Status)
+     with Pre  => Req_Length > 0 and then Req_Length <= Protocol.Max_PDU_Size,
+          Post => (if Result /= Success then Resp_Len = 0);
 
 end Ada_Modbus.Master;

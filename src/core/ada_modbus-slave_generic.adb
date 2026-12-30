@@ -363,15 +363,17 @@ is
 
                declare
                   Quantity : constant Coil_Count := Coil_Count (Qty_Raw);
-                  Values   : Coil_Array (0 .. Natural (Quantity) - 1);
+                  Values   : Coil_Array (0 .. Natural (Quantity) - 1) := [others => False];
                begin
                   for I in 0 .. Natural (Quantity) - 1 loop
                      declare
                         Byte_Idx : constant Natural := I / 8;
-                        Bit_Idx  : constant Natural := I mod 8;
+                        Bit_Idx  : constant Natural range 0 .. 7 := I mod 8;
                         B        : constant Byte := Request_PDU (6 + Byte_Idx);
                      begin
-                        Values (I) := (B and Byte (2 ** Bit_Idx)) /= 0;
+                        Values (I) :=
+                          (B and Byte (Interfaces.Shift_Left
+                             (Interfaces.Unsigned_8 (1), Bit_Idx))) /= 0;
                      end;
                   end loop;
 
@@ -422,7 +424,7 @@ is
 
                declare
                   Quantity : constant Register_Count := Register_Count (Qty_Raw);
-                  Values   : Register_Array (0 .. Natural (Quantity) - 1);
+                  Values   : Register_Array (0 .. Natural (Quantity) - 1) := [others => 0];
                begin
                   for I in 0 .. Natural (Quantity) - 1 loop
                      Values (I) := From_Big_Endian
@@ -605,7 +607,8 @@ is
                   Read_Quantity  : constant Register_Count := Register_Count (Read_Qty_Raw);
                   Write_Quantity : constant Register_Count := Register_Count (Write_Qty_Raw);
                   Read_Values    : Register_Array (0 .. Natural (Read_Quantity) - 1);
-                  Write_Values   : Register_Array (0 .. Natural (Write_Quantity) - 1);
+                  Write_Values   : Register_Array (0 .. Natural (Write_Quantity) - 1) :=
+                    [others => 0];
                begin
                   for I in 0 .. Natural (Write_Quantity) - 1 loop
                      Write_Values (I) := From_Big_Endian
@@ -669,9 +672,7 @@ is
       Response_Length := 0;
       Send_Response := False;
 
-      if Request_Length > Request_Frame'Length
-        or else Request_Length > Protocol.RTU.Max_ADU_Size
-      then
+      if Request_Length > Protocol.RTU.Max_ADU_Size then
          return;
       end if;
 
@@ -704,10 +705,6 @@ is
          Protocol.RTU.Build_Frame
            (Resp_ADU, Resp_ADU_Len, Slave_Unit_Id, Response_PDU, Response_Len);
 
-         if Resp_ADU_Len > Response_Frame'Length then
-            return;
-         end if;
-
          for I in 0 .. Resp_ADU_Len - 1 loop
             Response_Frame (Response_Frame'First + I) := Resp_ADU (I);
          end loop;
@@ -739,9 +736,7 @@ is
       Response_Length := 0;
       Send_Response := False;
 
-      if Request_Length > Request_Frame'Length
-        or else Request_Length > Protocol.ASCII.Max_Frame_Size
-      then
+      if Request_Length > Protocol.ASCII.Max_Frame_Size then
          return;
       end if;
 
@@ -772,10 +767,6 @@ is
       begin
          Protocol.ASCII.Build_Frame
            (Resp_Frame, Resp_Frame_Len, Slave_Unit_Id, Response_PDU, Response_Len);
-
-         if Resp_Frame_Len > Response_Frame'Length then
-            return;
-         end if;
 
          for I in 0 .. Resp_Frame_Len - 1 loop
             Response_Frame (Response_Frame'First + I) := Resp_Frame (I);
@@ -809,9 +800,7 @@ is
       Response_Length := 0;
       Send_Response := False;
 
-      if Request_Length > Request_Frame'Length
-        or else Request_Length > Protocol.TCP.Max_ADU_Size
-      then
+      if Request_Length > Protocol.TCP.Max_ADU_Size then
          return;
       end if;
 
@@ -841,10 +830,6 @@ is
       begin
          Protocol.TCP.Build_Frame
            (Resp_ADU, Resp_ADU_Len, Trans_Id, Req_Unit, Response_PDU, Response_Len);
-
-         if Resp_ADU_Len > Response_Frame'Length then
-            return;
-         end if;
 
          for I in 0 .. Resp_ADU_Len - 1 loop
             Response_Frame (Response_Frame'First + I) := Resp_ADU (I);

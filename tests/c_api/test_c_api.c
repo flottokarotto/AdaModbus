@@ -37,10 +37,173 @@ static void check(const char* name, int cond) {
  *============================================================================*/
 
 typedef struct {
-    uint16_t holding[16];
+    uint8_t  coils[64];
+    uint8_t  discrete[64];
+    uint16_t holding[64];
+    uint16_t input[64];
+    uint16_t sunspec[269];
     int      call_count;
     int      return_bad_status;
 } slave_ctx_t;
+
+static float abs_f(float x) {
+    return x < 0.0f ? -x : x;
+}
+
+static void put_sunspec_str(uint16_t* regs, int reg_count, const char* s) {
+    size_t len = strlen(s);
+    for (int i = 0; i < reg_count; i++) {
+        uint8_t hi = ((size_t)(i * 2) < len) ? (uint8_t)s[i * 2] : 0;
+        uint8_t lo = ((size_t)(i * 2 + 1) < len) ? (uint8_t)s[i * 2 + 1] : 0;
+        regs[i] = (uint16_t)(((uint16_t)hi << 8) | lo);
+    }
+}
+
+static void init_sunspec_map(uint16_t* s) {
+    memset(s, 0, 269 * sizeof(uint16_t));
+
+    /* Base 40000..40001: "SunS" */
+    s[0] = 0x5375;
+    s[1] = 0x6E53;
+
+    /* Model 1: Common (addr 40002, len 64, data 40004..40067 -> s[4..67]) */
+    s[2] = 1;
+    s[3] = 64;
+    put_sunspec_str(&s[4 + 0], 16, "AdaModbus");
+    put_sunspec_str(&s[4 + 16], 16, "TestInv-3P");
+    put_sunspec_str(&s[4 + 40], 8, "3.1.0");
+    put_sunspec_str(&s[4 + 48], 16, "SN123456");
+
+    /* Model 103: Inverter (addr 40068, len 50, data 40070..40119 -> s[70..119]) */
+    s[68] = 103;
+    s[69] = 50;
+    s[70 + 0] = 150;              /* AC Current = 15.0 A */
+    s[70 + 4] = (uint16_t)-1;     /* I_SF */
+    s[70 + 8] = 2305;             /* AC Voltage = 230.5 V */
+    s[70 + 11] = (uint16_t)-1;    /* V_SF */
+    s[70 + 12] = 3450;            /* AC Power = 3450.0 W */
+    s[70 + 13] = 0;               /* P_SF */
+    s[70 + 14] = 5000;            /* AC Freq = 50.0 Hz */
+    s[70 + 15] = (uint16_t)-2;    /* F_SF */
+    s[70 + 22] = 0x0001;          /* Energy hi (100000 Wh = 0x000186A0) */
+    s[70 + 23] = 0x86A0;          /* Energy lo */
+    s[70 + 24] = 0;               /* Energy_SF */
+    s[70 + 25] = 100;             /* DC Current = 10.0 A */
+    s[70 + 26] = (uint16_t)-1;    /* DCI_SF */
+    s[70 + 27] = 3600;            /* DC Voltage = 360.0 V */
+    s[70 + 28] = (uint16_t)-1;    /* DCV_SF */
+    s[70 + 29] = 3600;            /* DC Power = 3600.0 W */
+    s[70 + 30] = 0;               /* DCW_SF */
+    s[70 + 31] = 325;             /* Cabinet Temp = 32.5 C */
+    s[70 + 35] = (uint16_t)-1;    /* Temp_SF */
+    s[70 + 36] = 4;               /* Operating state = RUNNING/MPPT */
+
+    /* Model 203: Meter (addr 40120, len 55, data 40122..40176 -> s[122..176]) */
+    s[120] = 203;
+    s[121] = 55;
+    s[122 + 0] = 120;             /* Total A = 12.0 */
+    s[122 + 1] = 40;              /* L1 A = 4.0 */
+    s[122 + 2] = 40;              /* L2 A = 4.0 */
+    s[122 + 3] = 40;              /* L3 A = 4.0 */
+    s[122 + 4] = (uint16_t)-1;    /* A_SF */
+    s[122 + 5] = 2300;            /* Total V = 230.0 */
+    s[122 + 6] = 2300;            /* L1 V = 230.0 */
+    s[122 + 7] = 2300;            /* L2 V = 230.0 */
+    s[122 + 8] = 2300;            /* L3 V = 230.0 */
+    s[122 + 13] = (uint16_t)-1;   /* V_SF */
+    s[122 + 14] = 5000;           /* Hz = 50.0 */
+    s[122 + 15] = (uint16_t)-2;   /* Hz_SF */
+    s[122 + 16] = (uint16_t)-1500;/* Total W = -1500.0 */
+    s[122 + 17] = (uint16_t)-500; /* L1 W = -500.0 */
+    s[122 + 18] = (uint16_t)-500; /* L2 W = -500.0 */
+    s[122 + 19] = (uint16_t)-500; /* L3 W = -500.0 */
+    s[122 + 20] = 0;              /* W_SF */
+    s[122 + 21] = 1550;           /* VA = 1550.0 */
+    s[122 + 25] = 0;              /* VA_SF */
+    s[122 + 26] = 200;            /* VAR = 200.0 */
+    s[122 + 30] = 0;              /* VAR_SF */
+    s[122 + 31] = 97;             /* PF = 0.97 */
+    s[122 + 35] = (uint16_t)-2;   /* PF_SF */
+    s[122 + 36] = 0;              /* Export Wh hi */
+    s[122 + 37] = 10000;          /* Export Wh lo */
+    s[122 + 44] = 0;              /* Import Wh hi */
+    s[122 + 45] = 20000;          /* Import Wh lo */
+    s[122 + 52] = 0;              /* Wh_SF */
+
+    /* Model 124: Storage (addr 40177, len 24, data 40179..40202 -> s[179..202]) */
+    s[177] = 124;
+    s[178] = 24;
+    s[179 + 0] = 5000;            /* WChaMax = 5000.0 W */
+    s[179 + 6] = 850;             /* ChaState = 85.0 % */
+    s[179 + 8] = 512;             /* InBatV = 51.2 V */
+    s[179 + 9] = 4;               /* ChaSt = 4 */
+    s[179 + 16] = 0;              /* WChaMax_SF */
+    s[179 + 20] = (uint16_t)-1;   /* ChaState_SF */
+    s[179 + 22] = (uint16_t)-1;   /* InBatV_SF */
+
+    /* Model 802: Battery Base (addr 40203, len 62, data 40205..40266 -> s[205..266]) */
+    s[203] = 802;
+    s[204] = 62;
+    s[205 + 1] = 10000;           /* WHRtg = 10000.0 Wh */
+    s[205 + 2] = 4000;            /* WChaRteMax = 4000.0 W */
+    s[205 + 3] = 4500;            /* WDisChaRteMax = 4500.0 W */
+    s[205 + 9] = 725;             /* SoC = 72.5 % */
+    s[205 + 11] = 980;            /* SoH = 98.0 % */
+    s[205 + 12] = 0;              /* NCyc hi */
+    s[205 + 13] = 250;            /* NCyc lo */
+    s[205 + 20] = 7;              /* State = Charging (enum pos 6) */
+    s[205 + 32] = 520;            /* V = 52.0 V */
+    s[205 + 35] = 335;            /* CellVMax = 3.35 V */
+    s[205 + 38] = 332;            /* CellVMin = 3.32 V */
+    s[205 + 42] = 200;            /* A = 20.0 A */
+    s[205 + 45] = 1040;           /* W = 1040.0 W */
+    s[205 + 51] = 0;              /* WHRtg_SF */
+    s[205 + 52] = 0;              /* WRate_SF */
+    s[205 + 54] = (uint16_t)-1;   /* SoC_SF */
+    s[205 + 56] = (uint16_t)-1;   /* SoH_SF */
+    s[205 + 57] = (uint16_t)-1;   /* V_SF */
+    s[205 + 58] = (uint16_t)-2;   /* CellV_SF */
+    s[205 + 59] = (uint16_t)-1;   /* A_SF */
+    s[205 + 61] = 0;              /* W_SF */
+
+    /* End marker at 40267..40268 */
+    s[267] = 0xFFFF;
+    s[268] = 0;
+}
+
+static modbus_status_t cb_read_coils(void* user_data,
+                                     uint16_t start_address,
+                                     uint16_t quantity,
+                                     uint8_t* values) {
+    slave_ctx_t* ctx = (slave_ctx_t*)user_data;
+    ctx->call_count++;
+    if ((uint32_t)start_address + quantity > 64) {
+        return MODBUS_EXCEPTION_ILLEGAL_ADDRESS;
+    }
+    int bytes = modbus_coil_bytes((int)quantity);
+    memset(values, 0, (size_t)bytes);
+    for (uint16_t i = 0; i < quantity; i++) {
+        modbus_set_coil(values, (int)i, ctx->coils[start_address + i]);
+    }
+    return MODBUS_SUCCESS;
+}
+
+static modbus_status_t cb_read_di(void* user_data,
+                                  uint16_t start_address,
+                                  uint16_t quantity,
+                                  uint8_t* values) {
+    slave_ctx_t* ctx = (slave_ctx_t*)user_data;
+    ctx->call_count++;
+    if ((uint32_t)start_address + quantity > 64) {
+        return MODBUS_EXCEPTION_ILLEGAL_ADDRESS;
+    }
+    int bytes = modbus_coil_bytes((int)quantity);
+    memset(values, 0, (size_t)bytes);
+    for (uint16_t i = 0; i < quantity; i++) {
+        modbus_set_coil(values, (int)i, ctx->discrete[start_address + i]);
+    }
+    return MODBUS_SUCCESS;
+}
 
 static modbus_status_t cb_read_hr(void* user_data,
                                   uint16_t start_address,
@@ -52,11 +215,72 @@ static modbus_status_t cb_read_hr(void* user_data,
         /* Non-exception internal status code (e.g. TIMEOUT=1) must map to Exception 04 */
         return MODBUS_TIMEOUT;
     }
-    if ((uint32_t)start_address + quantity > 16) {
+    if ((uint32_t)start_address + quantity <= 64) {
+        for (uint16_t i = 0; i < quantity; i++) {
+            values[i] = ctx->holding[start_address + i];
+        }
+        return MODBUS_SUCCESS;
+    }
+    if (start_address >= 40000 &&
+        (uint32_t)start_address + quantity <= 40000U + 269U) {
+        for (uint16_t i = 0; i < quantity; i++) {
+            values[i] = ctx->sunspec[start_address - 40000U + i];
+        }
+        return MODBUS_SUCCESS;
+    }
+    return MODBUS_EXCEPTION_ILLEGAL_ADDRESS;
+}
+
+static modbus_status_t cb_read_ir(void* user_data,
+                                  uint16_t start_address,
+                                  uint16_t quantity,
+                                  uint16_t* values) {
+    slave_ctx_t* ctx = (slave_ctx_t*)user_data;
+    ctx->call_count++;
+    if ((uint32_t)start_address + quantity > 64) {
         return MODBUS_EXCEPTION_ILLEGAL_ADDRESS;
     }
     for (uint16_t i = 0; i < quantity; i++) {
-        values[i] = ctx->holding[start_address + i];
+        values[i] = ctx->input[start_address + i];
+    }
+    return MODBUS_SUCCESS;
+}
+
+static modbus_status_t cb_write_sc(void* user_data,
+                                   uint16_t address,
+                                   int value) {
+    slave_ctx_t* ctx = (slave_ctx_t*)user_data;
+    ctx->call_count++;
+    if (address >= 64) {
+        return MODBUS_EXCEPTION_ILLEGAL_ADDRESS;
+    }
+    ctx->coils[address] = value ? 1 : 0;
+    return MODBUS_SUCCESS;
+}
+
+static modbus_status_t cb_write_sr(void* user_data,
+                                   uint16_t address,
+                                   uint16_t value) {
+    slave_ctx_t* ctx = (slave_ctx_t*)user_data;
+    ctx->call_count++;
+    if (address >= 64) {
+        return MODBUS_EXCEPTION_ILLEGAL_ADDRESS;
+    }
+    ctx->holding[address] = value;
+    return MODBUS_SUCCESS;
+}
+
+static modbus_status_t cb_write_mc(void* user_data,
+                                   uint16_t start_address,
+                                   uint16_t quantity,
+                                   const uint8_t* values) {
+    slave_ctx_t* ctx = (slave_ctx_t*)user_data;
+    ctx->call_count++;
+    if ((uint32_t)start_address + quantity > 64) {
+        return MODBUS_EXCEPTION_ILLEGAL_ADDRESS;
+    }
+    for (uint16_t i = 0; i < quantity; i++) {
+        ctx->coils[start_address + i] = (uint8_t)(modbus_get_coil(values, (int)i) ? 1 : 0);
     }
     return MODBUS_SUCCESS;
 }
@@ -67,7 +291,7 @@ static modbus_status_t cb_write_mr(void* user_data,
                                    const uint16_t* values) {
     slave_ctx_t* ctx = (slave_ctx_t*)user_data;
     ctx->call_count++;
-    if ((uint32_t)start_address + quantity > 16) {
+    if ((uint32_t)start_address + quantity > 64) {
         return MODBUS_EXCEPTION_ILLEGAL_ADDRESS;
     }
     for (uint16_t i = 0; i < quantity; i++) {
@@ -144,11 +368,16 @@ static void* server_thread_fn(void* arg) {
 #endif
     }
 
-    modbus_status_t st = modbus_tcp_receive_frame(client, req, (int)sizeof(req), 3000, &req_len);
-    if (st == MODBUS_SUCCESS && req_len > 0) {
+    for (;;) {
+        modbus_status_t st = modbus_tcp_receive_frame(client, req, (int)sizeof(req), 3000, &req_len);
+        if (st != MODBUS_SUCCESS || req_len <= 0) {
+            break;
+        }
         int resp_len = modbus_slave_process(sa->slave, req, req_len, resp, (int)sizeof(resp));
         if (resp_len > 0 && modbus_tcp_send_frame(client, resp, resp_len) == MODBUS_SUCCESS) {
             sa->ok = 1;
+        } else {
+            break;
         }
     }
 
@@ -437,17 +666,31 @@ static void test_slave_modes_and_isolation(void) {
 }
 
 static void test_tcp_loopback_roundtrip(void) {
-    printf("Test: TCP Loopback Roundtrip (exercises Get_Tick & full C stack)\n");
+    printf("Test: TCP Loopback (All 8 Master FCs + SunSpec Models)\n");
 
     slave_ctx_t ctx;
     memset(&ctx, 0, sizeof(ctx));
+    ctx.coils[0] = 1;
+    ctx.coils[2] = 1;
+    ctx.discrete[1] = 1;
+    ctx.discrete[4] = 1;
     ctx.holding[0] = 1234;
     ctx.holding[1] = 5678;
+    ctx.input[0] = 0xCAFE;
+    ctx.input[1] = 0xBABE;
+    init_sunspec_map(ctx.sunspec);
 
     modbus_slave_callbacks_t cb;
     memset(&cb, 0, sizeof(cb));
     cb.user_data = &ctx;
+    cb.read_coils = cb_read_coils;
+    cb.read_discrete_inputs = cb_read_di;
     cb.read_holding_registers = cb_read_hr;
+    cb.read_input_registers = cb_read_ir;
+    cb.write_single_coil = cb_write_sc;
+    cb.write_single_register = cb_write_sr;
+    cb.write_multiple_coils = cb_write_mc;
+    cb.write_multiple_registers = cb_write_mr;
 
     modbus_slave_handle_t slave = modbus_slave_create(MODBUS_MODE_TCP, 1, &cb);
     modbus_tcp_handle_t server = modbus_tcp_create();
@@ -476,12 +719,149 @@ static void test_tcp_loopback_roundtrip(void) {
 
     if (st == MODBUS_SUCCESS) {
         modbus_master_handle_t master = modbus_master_create(client, MODBUS_MODE_TCP, 1, 3000);
-        uint16_t vals[2] = {0, 0};
+        uint16_t vals[4] = {0};
+        uint8_t bits[2] = {0};
+
+        /* FC 01 Read Coils */
+        st = modbus_read_coils(master, 1, 0, 8, bits, 3000);
+        check("loopback FC01 read coils", st == MODBUS_SUCCESS && bits[0] == 0x05);
+
+        /* FC 02 Read Discrete Inputs */
+        st = modbus_read_discrete_inputs(master, 1, 0, 8, bits, 3000);
+        check("loopback FC02 read discrete inputs", st == MODBUS_SUCCESS && bits[0] == 0x12);
+
+        /* FC 03 Read Holding Registers */
         st = modbus_read_holding_registers(master, 1, 0, 2, vals, 3000);
-        check("loopback FC03 succeeds with expected values",
+        check("loopback FC03 read holding registers",
               st == MODBUS_SUCCESS && vals[0] == 1234 && vals[1] == 5678);
+
+        /* FC 04 Read Input Registers */
+        st = modbus_read_input_registers(master, 1, 0, 2, vals, 3000);
+        check("loopback FC04 read input registers",
+              st == MODBUS_SUCCESS && vals[0] == 0xCAFE && vals[1] == 0xBABE);
+
+        /* FC 05 Write Single Coil + read back */
+        st = modbus_write_single_coil(master, 1, 3, 1, 3000);
+        check("loopback FC05 write single coil",
+              st == MODBUS_SUCCESS && modbus_read_coils(master, 1, 0, 8, bits, 3000) == MODBUS_SUCCESS &&
+              modbus_get_coil(bits, 3) == 1);
+
+        /* FC 06 Write Single Register + read back */
+        st = modbus_write_single_register(master, 1, 5, 0x4321, 3000);
+        check("loopback FC06 write single register",
+              st == MODBUS_SUCCESS && modbus_read_holding_registers(master, 1, 5, 1, vals, 3000) == MODBUS_SUCCESS &&
+              vals[0] == 0x4321);
+
+        /* FC 15 Write Multiple Coils + read back */
+        uint8_t wbits[1] = {0x0B}; /* coils 8,9,11 ON */
+        st = modbus_write_multiple_coils(master, 1, 8, 4, wbits, 3000);
+        check("loopback FC15 write multiple coils",
+              st == MODBUS_SUCCESS && modbus_read_coils(master, 1, 8, 4, bits, 3000) == MODBUS_SUCCESS &&
+              (bits[0] & 0x0F) == 0x0B);
+
+        /* FC 16 Write Multiple Registers + read back */
+        uint16_t wregs[2] = {0x1357, 0x2468};
+        st = modbus_write_multiple_registers(master, 1, 10, 2, wregs, 3000);
+        check("loopback FC16 write multiple registers",
+              st == MODBUS_SUCCESS && modbus_read_holding_registers(master, 1, 10, 2, vals, 3000) == MODBUS_SUCCESS &&
+              vals[0] == 0x1357 && vals[1] == 0x2468);
+
+        /* Exception propagation */
+        st = modbus_read_holding_registers(master, 1, 500, 2, vals, 3000);
+        check("loopback exception Illegal Address", st == MODBUS_EXCEPTION_ILLEGAL_ADDRESS);
+
+        /* SunSpec loopback tests */
+        check("sunspec_check(40000) == SUCCESS",
+              sunspec_check(master, 1, SUNSPEC_BASE_ADDRESS) == MODBUS_SUCCESS);
+        check("sunspec_check(0) == INVALID_RESPONSE",
+              sunspec_check(master, 1, 0) == MODBUS_INVALID_RESPONSE);
+
+        sunspec_model_header_t hdr;
+        check("sunspec_read_model_header(40002) == Model 1 len 64",
+              sunspec_read_model_header(master, 1, 40002, &hdr) == MODBUS_SUCCESS &&
+              hdr.model_id == SUNSPEC_MODEL_COMMON && hdr.length == 64 && hdr.address == 40002);
+
+        check("sunspec_find_model(103)",
+              sunspec_find_model(master, 1, 40002, SUNSPEC_MODEL_INVERTER_3P, &hdr) == MODBUS_SUCCESS &&
+              hdr.address == 40068);
+        check("sunspec_find_model(203)",
+              sunspec_find_model(master, 1, 40002, SUNSPEC_MODEL_METER_3P_WYE, &hdr) == MODBUS_SUCCESS &&
+              hdr.address == 40120);
+        check("sunspec_find_model(124)",
+              sunspec_find_model(master, 1, 40002, SUNSPEC_MODEL_STORAGE, &hdr) == MODBUS_SUCCESS &&
+              hdr.address == 40177);
+        check("sunspec_find_model(802)",
+              sunspec_find_model(master, 1, 40002, SUNSPEC_MODEL_BATTERY, &hdr) == MODBUS_SUCCESS &&
+              hdr.address == 40203);
+        check("sunspec_find_model(999) == NOT_IMPLEMENTED",
+              sunspec_find_model(master, 1, 40002, 999, &hdr) == MODBUS_NOT_IMPLEMENTED);
+
+        sunspec_common_t com;
+        check("sunspec_read_common",
+              sunspec_read_common(master, 1, 40002, &com) == MODBUS_SUCCESS &&
+              strcmp(com.manufacturer, "AdaModbus") == 0 &&
+              strcmp(com.model, "TestInv-3P") == 0 &&
+              strcmp(com.version, "3.1.0") == 0 &&
+              strcmp(com.serial, "SN123456") == 0);
+
+        sunspec_inverter_t inv;
+        check("sunspec_read_inverter",
+              sunspec_read_inverter(master, 1, 40068, &inv) == MODBUS_SUCCESS &&
+              abs_f(inv.ac_current_a - 15.0f) < 0.05f &&
+              abs_f(inv.ac_voltage_v - 230.5f) < 0.05f &&
+              abs_f(inv.ac_power_w - 3450.0f) < 0.5f &&
+              abs_f(inv.ac_frequency_hz - 50.0f) < 0.05f &&
+              abs_f(inv.ac_energy_wh - 100000.0f) < 1.0f &&
+              abs_f(inv.dc_current_a - 10.0f) < 0.05f &&
+              abs_f(inv.dc_voltage_v - 360.0f) < 0.5f &&
+              abs_f(inv.dc_power_w - 3600.0f) < 0.5f &&
+              abs_f(inv.cabinet_temp_c - 32.5f) < 0.05f &&
+              inv.operating_state == SUNSPEC_STATE_RUNNING);
+
+        sunspec_meter_t mtr;
+        check("sunspec_read_meter",
+              sunspec_read_meter(master, 1, 40120, &mtr) == MODBUS_SUCCESS &&
+              abs_f(mtr.total_current_a - 12.0f) < 0.05f &&
+              abs_f(mtr.total_voltage_v - 230.0f) < 0.5f &&
+              abs_f(mtr.frequency_hz - 50.0f) < 0.05f &&
+              abs_f(mtr.total_power_w - (-1500.0f)) < 0.5f &&
+              abs_f(mtr.l1_power_w - (-500.0f)) < 0.5f &&
+              abs_f(mtr.total_va - 1550.0f) < 0.5f &&
+              abs_f(mtr.total_var - 200.0f) < 0.5f &&
+              abs_f(mtr.power_factor - 0.97f) < 0.01f &&
+              abs_f(mtr.export_wh - 10000.0f) < 1.0f &&
+              abs_f(mtr.import_wh - 20000.0f) < 1.0f);
+
+        sunspec_battery_t bat124;
+        check("sunspec_read_battery (Model 124)",
+              sunspec_read_battery(master, 1, 40177, &bat124) == MODBUS_SUCCESS &&
+              abs_f(bat124.max_charge_w - 5000.0f) < 0.5f &&
+              abs_f(bat124.max_discharge_w - 5000.0f) < 0.5f &&
+              abs_f(bat124.soc_percent - 85.0f) < 0.05f &&
+              abs_f(bat124.voltage_v - 51.2f) < 0.05f &&
+              bat124.state == 4);
+
+        sunspec_battery_t bat802;
+        check("sunspec_read_battery (Model 802)",
+              sunspec_read_battery(master, 1, 40203, &bat802) == MODBUS_SUCCESS &&
+              abs_f(bat802.capacity_wh - 10000.0f) < 1.0f &&
+              abs_f(bat802.max_charge_w - 4000.0f) < 0.5f &&
+              abs_f(bat802.max_discharge_w - 4500.0f) < 0.5f &&
+              abs_f(bat802.soc_percent - 72.5f) < 0.05f &&
+              abs_f(bat802.soh_percent - 98.0f) < 0.05f &&
+              bat802.cycle_count == 250 &&
+              bat802.state == 6 &&
+              abs_f(bat802.voltage_v - 52.0f) < 0.05f &&
+              abs_f(bat802.cell_v_max - 3.35f) < 0.01f &&
+              abs_f(bat802.cell_v_min - 3.32f) < 0.01f &&
+              abs_f(bat802.current_a - 20.0f) < 0.05f &&
+              abs_f(bat802.power_w - 1040.0f) < 0.5f);
+
         modbus_master_destroy(master);
     }
+
+    /* Close client socket so server loop exits cleanly */
+    modbus_tcp_disconnect(client);
 
     if (rc == 0) {
 #ifdef _WIN32
@@ -493,7 +873,6 @@ static void test_tcp_loopback_roundtrip(void) {
     }
     check("server processed & responded", sa.ok == 1);
 
-    modbus_tcp_disconnect(client);
     modbus_tcp_destroy(client);
     modbus_tcp_close_server(server);
     modbus_tcp_destroy(server);
